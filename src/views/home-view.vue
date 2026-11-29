@@ -1,14 +1,14 @@
 
 <script setup>
 import Navbar from '../components/navbar.vue'
-import HeroSection from '../components/hero-section.vue'
-import FeatureCard from '../components/feature-card.vue'
-import AboutSection from '../components/about-section.vue'
-import JobSection from '../components/job-section.vue'
-import PartnerSection from '../components/partner-section.vue'
-import NewsSection from '../components/news-section.vue'
-import CtaSection from '../components/cta-section.vue'
-import FooterSection from '../components/footer-section.vue'
+import HeroSection from '../components/landing-page/hero-section.vue'
+import FeatureCard from '../components/landing-page/feature-card.vue'
+import AboutSection from '../components/landing-page/about-section.vue'
+import JobSection from '../components/landing-page/job-section.vue'
+import PartnerSection from '../components/landing-page/partner-section.vue'
+import NewsSection from '../components/landing-page/news-section.vue'
+import CtaSection from '../components/landing-page/cta-section.vue'
+import FooterSection from '../components/landing-page/footer-section.vue'
 
 const cards = [
   {
@@ -97,6 +97,7 @@ const cards = [
     <PartnerSection />
     <NewsSection />
     <CtaSection />
+    <LowonganTerbaru />
   </main>
 
   <FooterSection />

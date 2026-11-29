@@ -9,12 +9,15 @@ import LamaranDiterimaView from '../views/lamaran-diterima-view.vue'
 import LamaranDitolakView from '../views/lamaran-ditolak-view.vue'
 
 import AdminLayout from '../layouts/admin-layout.vue'
-import DashboardView from '../views/admin/dashboard-view.vue'
+import DashboardView from '../views/admin/dashboard/index.vue'
 import PlaceholderView from '../views/admin/placeholder-view.vue'
-import AlumniView from '../views/admin/data-alumni-view.vue'
-import PerusahaanView from '../views/admin/data-perusahaan-view.vue'
-import LowonganView from '../views/admin/lowongan-view.vue'
-import LamaranView from '../views/admin/lamaran-view.vue'
+import AlumniView from '../views/admin/data-alumni/index.vue'
+import PerusahaanView from '../views/admin/data-perusahaan/index.vue'
+import LowonganView from '../views/admin/lowongan-kerja/index.vue'
+import LamaranView from '../views/admin/lamaran/index.vue'
+import LaporanView from '../views/admin/laporan-penempatan/index.vue'
+import PengumumanView from '../views/admin/pengumuman/index.vue'
+import AkunView from '../views/admin/buat-akun/index.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -37,10 +40,9 @@ const router = createRouter({
         { path: 'perusahaan', component: PerusahaanView },
         { path: 'lowongan', component: LowonganView },
         { path: 'lamaran', component: LamaranView },
-        { path: 'jadwal', name: 'admin-jadwal', component: PlaceholderView, meta: { title: 'Jadwal Rekrutmen' } },
-        { path: 'laporan', name: 'admin-laporan', component: PlaceholderView, meta: { title: 'Laporan Penempatan' } },
-        { path: 'pengumuman', name: 'admin-pengumuman', component: PlaceholderView, meta: { title: 'Pengumuman' } },
-        { path: 'akun', name: 'admin-akun', component: PlaceholderView, meta: { title: 'Buat Akun' } },
+        { path: 'laporan', component: LaporanView },
+        { path: 'pengumuman', component: PengumumanView },
+        { path: 'akun', component: AkunView },
       ],
     },
   ],

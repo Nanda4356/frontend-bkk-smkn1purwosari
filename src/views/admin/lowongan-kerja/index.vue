@@ -1,9 +1,9 @@
 <script setup>
 import { ref, computed, watch, nextTick } from 'vue'
+import CreateLowongan from './create.vue'
+import EditLowongan from './edit.vue'
 
 const STORAGE_KEY = 'bkk-lowongan-v1'
-const BASE = { total: 32, aktif: 20, nonaktif: 12, segera: 5 }
-const tipeOptions = ['Full Time', 'Part Time', 'Kontrak', 'Magang']
 
 /* ---------- data perusahaan (ambil dari halaman Data Perusahaan kalau ada) ---------- */
 const defaultCompanies = [
@@ -15,7 +15,7 @@ const defaultCompanies = [
 ]
 function loadCompanies() {
   try {
-    const r = JSON.parse(localStorage.getItem('bkk-perusahaan-v2') || 'null')
+    const r = JSON.parse(localStorage.getItem('bkk-perusahaan-v3') || 'null')
     if (Array.isArray(r) && r.length) {
       return r.map((p) => ({ nama: p.nama, email: p.email, telp: p.telp, alamat: p.alamat }))
     }
@@ -38,16 +38,21 @@ const raw = [
   [5, 'Teknisi Jaringan', 'CV Barkah Mandiri', 'Kontrak', 2, '2026-12-04', true, '2026-11-10', '2026-11-12', 'jaringan komputer'],
 ]
 const seed = raw.map(([id, posisi, perusahaan, tipe, kuota, penutupan, aktif, ditambahkan, diperbarui, bidang]) => ({
-  id, posisi, perusahaan, tipe, kuota, penutupan, status: aktif ? 'Aktif' : 'Tidak Aktif', ditambahkan, diperbarui,
+  id, posisi, perusahaan, tipe, kuota, penutupan, status: id === 5 ? 'Menunggu' : aktif ? 'Aktif' : 'Ditutup', ditambahkan, diperbarui,
   deskripsi: id === 1
     ? 'PT Maju Jaya membuka kesempatan bagi lulusan yang memiliki minat di bidang pengembangan website untuk bergabung sebagai Web Developer.\nKandidat diharapkan memahami dasar pengembangan web, mampu bekerja secara kolaboratif, dan memiliki kemauan untuk terus belajar.'
     : desk(posisi, perusahaan, bidang),
 }))
 
+// Status 'Tidak Aktif' dari data lama diubah menjadi 'Ditutup'.
+function normalisasi(l) {
+  return l.status === 'Tidak Aktif' ? { ...l, status: 'Ditutup' } : l
+}
+
 function load() {
   try {
     const r = localStorage.getItem(STORAGE_KEY)
-    if (r) return JSON.parse(r)
+    if (r) return JSON.parse(r).map(normalisasi)
   } catch (e) {}
   return JSON.parse(JSON.stringify(seed))
 }
@@ -76,26 +81,40 @@ function today() {
   const p = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
+/* ---------- status lowongan ---------- */
+const STATUS = {
+  Menunggu: { label: 'Menunggu', kelas: 'st--wait' },
+  Aktif: { label: 'Aktif', kelas: 'st--on' },
+  Ditolak: { label: 'Ditolak', kelas: 'st--reject' },
+  Ditutup: { label: 'Ditutup', kelas: 'st--off' },
+}
+
+const lewatBatas = (l) => l.penutupan < today()
+
+// Lowongan aktif yang melewati batas pendaftaran otomatis kedaluwarsa.
+const statusAktual = (l) =>
+  l.status === 'Aktif' && lewatBatas(l) ? 'Ditutup' : l.status
+
+const infoStatus = (l) => STATUS[statusAktual(l)]
+
 // "segera berakhir" = lowongan aktif yang ditutup dalam 7 hari ke depan
 function segera(l) {
-  if (l.status !== 'Aktif') return false
+  if (statusAktual(l) !== 'Aktif') return false
   const sisa = (new Date(l.penutupan) - new Date(today())) / 86400000
-  return sisa >= 0 && sisa <= 7
+  return sisa <= 7
 }
 
 /* ---------- statistik ---------- */
-const cnt = (arr, fn) => arr.filter(fn).length
-const aktifFn = (l) => l.status === 'Aktif'
-const totalLowongan = computed(() => Math.max(0, BASE.total + list.value.length - seed.length))
-const lowonganAktif = computed(() => Math.max(0, BASE.aktif + cnt(list.value, aktifFn) - cnt(seed, aktifFn)))
-const lowonganNonaktif = computed(() => Math.max(0, BASE.nonaktif + cnt(list.value, (l) => !aktifFn(l)) - cnt(seed, (l) => !aktifFn(l))))
-const segeraBerakhir = computed(() => Math.max(0, BASE.segera + cnt(list.value, segera) - cnt(seed, segera)))
+const jumlah = (status) =>
+  list.value.filter((l) => statusAktual(l) === status).length
+
+const totalLowongan = computed(() => list.value.length)
 
 const stats = computed(() => [
-  { icon: 'bi-briefcase', tone: 'blue', value: totalLowongan.value, label: 'Total Lowongan', foot: 'Seluruh lowongan', dark: true },
-  { icon: 'bi-check-circle', tone: 'blue', value: lowonganAktif.value, label: 'Lowongan Aktif', foot: 'Masih berjalan' },
-  { icon: 'bi-x-circle', tone: 'green', value: lowonganNonaktif.value, label: 'Lowongan Tidak Aktif', foot: 'Sudah ditutup' },
-  { icon: 'bi-clock-history', tone: 'orange', value: segeraBerakhir.value, label: 'Segera Berakhir', foot: 'Mendekati deadline' },
+  { no: '01', icon: 'bi-briefcase', tone: 'blue', value: totalLowongan.value, label: 'Total Lowongan', foot: 'Seluruh lowongan', dark: true },
+  { no: '02', icon: 'bi-hourglass-split', tone: 'orange', value: jumlah('Menunggu'), label: 'Menunggu', foot: 'Belum diperiksa Admin' },
+  { no: '03', icon: 'bi-check-circle', tone: 'green', value: jumlah('Aktif'), label: 'Aktif', foot: 'Dapat dilihat alumni' },
+  { no: '04', icon: 'bi-slash-circle', tone: 'gray', value: jumlah('Ditutup'), label: 'Ditutup', foot: 'Tidak menerima lamaran' },
 ])
 
 /* ---------- cari, filter, paging ---------- */
@@ -104,8 +123,7 @@ const filter = ref('semua')
 const filterOpen = ref(false)
 const filterOptions = [
   { v: 'semua', t: 'Semua lowongan' },
-  { v: 'aktif', t: 'Aktif' },
-  { v: 'nonaktif', t: 'Tidak Aktif' },
+  ...Object.entries(STATUS).map(([v, s]) => ({ v, t: s.label })),
   { v: 'segera', t: 'Segera berakhir' },
 ]
 const filtered = computed(() => {
@@ -114,8 +132,7 @@ const filtered = computed(() => {
     const cocok = !k || l.posisi.toLowerCase().includes(k) || l.perusahaan.toLowerCase().includes(k)
     const f =
       filter.value === 'semua' ||
-      (filter.value === 'aktif' && l.status === 'Aktif') ||
-      (filter.value === 'nonaktif' && l.status !== 'Aktif') ||
+      filter.value === statusAktual(l) ||
       (filter.value === 'segera' && segera(l))
     return cocok && f
   })
@@ -125,6 +142,8 @@ const page = ref(1)
 const pages = computed(() => Math.max(1, Math.ceil(filtered.value.length / perPage)))
 const rows = computed(() => filtered.value.slice((page.value - 1) * perPage, page.value * perPage))
 const nomorAwal = computed(() => (page.value - 1) * perPage)
+const dari = computed(() => (filtered.value.length ? nomorAwal.value + 1 : 0))
+const sampai = computed(() => nomorAwal.value + rows.value.length)
 watch([q, filter], () => (page.value = 1))
 watch(pages, (n) => { if (page.value > n) page.value = n })
 function pilihFilter(v) {
@@ -138,32 +157,22 @@ const detailId = ref(null)
 const detail = computed(() => list.value.find((l) => l.id === detailId.value))
 const detailPT = computed(() => (detail.value ? infoPerusahaan(detail.value.perusahaan) : null))
 const paragraf = computed(() => (detail.value ? detail.value.deskripsi.split('\n').filter(Boolean) : []))
-const form = ref({})
-const errors = ref({})
 const target = ref(null)
 const bodyEl = ref(null)
 
-function formKosong() {
-  return {
-    id: null, posisi: '', perusahaan: companies.value[0]?.nama || '', tipe: 'Full Time', kuota: 1,
-    penutupan: today(), status: 'Aktif', deskripsi: '', ditambahkan: today(), diperbarui: today(),
-  }
-}
 function bukaDetail(l) {
   companies.value = loadCompanies()
+  resetTolak()
   detailId.value = l.id
   modal.value = 'detail'
 }
 function bukaTambah() {
   companies.value = loadCompanies()
-  form.value = formKosong()
-  errors.value = {}
   modal.value = 'tambah'
 }
 function bukaUbah(l) {
   companies.value = loadCompanies()
-  form.value = JSON.parse(JSON.stringify(l))
-  errors.value = {}
+  detailId.value = l.id
   modal.value = 'ubah'
 }
 function bukaHapus(l) {
@@ -173,56 +182,70 @@ function bukaHapus(l) {
 function tutup() {
   modal.value = null
 }
-function batalForm() {
-  if (modal.value === 'ubah') modal.value = 'detail'
-  else tutup()
-}
 async function keBawah() {
   await nextTick()
   bodyEl.value?.scrollTo({ top: bodyEl.value.scrollHeight, behavior: 'smooth' })
 }
 
-// nama perusahaan di pilihan form (termasuk yang sudah tersimpan tapi tak ada di daftar)
-const opsiPerusahaan = computed(() => {
-  const n = companies.value.map((c) => c.nama)
-  if (form.value.perusahaan && !n.includes(form.value.perusahaan)) n.unshift(form.value.perusahaan)
-  return n
-})
+/* ---------- pemeriksaan admin ---------- */
+const formTolak = ref(false)
+const alasan = ref('')
+const errorAlasan = ref('')
 
-function validasi() {
-  const e = {}
-  const f = form.value
-  if (!f.posisi.trim()) e.posisi = 'Nama lowongan wajib diisi'
-  if (!f.perusahaan) e.perusahaan = 'Pilih perusahaan'
-  if (!f.kuota || Number(f.kuota) < 1) e.kuota = 'Kuota minimal 1'
-  if (!f.penutupan) e.penutupan = 'Tanggal penutupan wajib diisi'
-  else if (f.penutupan < f.ditambahkan) e.penutupan = 'Tidak boleh sebelum tanggal ditambahkan'
-  if (f.deskripsi.trim().length < 20) e.deskripsi = 'Deskripsi minimal 20 karakter'
-  errors.value = e
-  return Object.keys(e).length === 0
+function resetTolak() {
+  formTolak.value = false
+  alasan.value = ''
+  errorAlasan.value = ''
 }
 
-function simpan() {
-  if (!validasi()) return
-  const data = JSON.parse(JSON.stringify(form.value))
-  data.posisi = data.posisi.trim()
-  data.deskripsi = data.deskripsi.trim()
-  data.kuota = Number(data.kuota)
-  data.diperbarui = today()
-  if (modal.value === 'tambah') {
-    data.id = Date.now()
-    data.ditambahkan = today()
-    list.value.push(data)
-    q.value = ''
-    filter.value = 'semua'
-    page.value = Math.ceil(list.value.length / perPage)
-    tutup()
-  } else {
-    const i = list.value.findIndex((l) => l.id === data.id)
-    if (i !== -1) list.value[i] = data
-    detailId.value = data.id
-    modal.value = 'detail'
+function setujui() {
+  const l = detail.value
+  if (!l || l.status !== 'Menunggu' || lewatBatas(l)) return
+  l.status = 'Aktif'
+  l.dipublikasikanPada = new Date().toISOString()
+  l.diperbarui = today()
+}
+
+function tolak() {
+  const l = detail.value
+  if (!l || l.status !== 'Menunggu') return
+  if (!alasan.value.trim()) {
+    errorAlasan.value = 'Alasan penolakan wajib diisi.'
+    return
   }
+  l.status = 'Ditolak'
+  l.alasanPenolakan = alasan.value.trim()
+  l.diperbarui = today()
+  resetTolak()
+}
+
+function tutupLowongan() {
+  const l = detail.value
+  if (!l || statusAktual(l) !== 'Aktif') return
+  if (!window.confirm('Tutup lowongan ini? Lowongan tidak akan menerima lamaran lagi.')) return
+  l.status = 'Ditutup'
+  l.diperbarui = today()
+}
+
+// Data dari create.vue sudah divalidasi.
+function simpanTambah(data) {
+  data.id = Date.now()
+  data.ditambahkan = today()
+  data.dipublikasikanPada = new Date().toISOString()
+  data.diperbarui = today()
+  list.value.push(data)
+  q.value = ''
+  filter.value = 'semua'
+  page.value = Math.ceil(list.value.length / perPage)
+  tutup()
+}
+
+// Data dari edit.vue sudah divalidasi.
+function simpanUbah(data) {
+  data.diperbarui = today()
+  const i = list.value.findIndex((l) => l.id === data.id)
+  if (i !== -1) list.value[i] = data
+  tutup()
 }
 
 function hapus() {
@@ -255,7 +278,7 @@ function hapus() {
       <article v-for="s in stats" :key="s.label" class="stat">
         <div class="stat__top">
           <span class="stat__icon" :class="s.tone"><i class="bi" :class="s.icon"></i></span>
-          <span class="stat__dots"><i class="bi bi-three-dots"></i></span>
+          <span class="stat__no">{{ s.no }}</span>
         </div>
         <strong class="stat__value" :class="s.dark ? 'dark' : s.tone">{{ s.value }}</strong>
         <span class="stat__label">{{ s.label }}</span>
@@ -290,36 +313,38 @@ function hapus() {
       <div class="table-wrap">
         <table>
           <colgroup>
-            <col style="width: 48px" />
-            <col style="width: 19%" />
-            <col style="width: 21%" />
-            <col style="width: 14%" />
-            <col style="width: 14%" />
-            <col style="width: 14%" />
-            <col style="width: 96px" />
+            <col style="width: 5%" />
+            <col style="width: 17%" />
+            <col style="width: 20%" />
+            <col style="width: 12%" />
+            <col style="width: 7%" />
+            <col style="width: 12%" />
+            <col style="width: 12%" />
+            <col style="width: 15%" />
           </colgroup>
           <thead>
             <tr>
               <th scope="col" class="c">No</th>
               <th scope="col">Nama Lowongan</th>
               <th scope="col">Perusahaan</th>
-              <th scope="col" class="c">Tanggal Penutupan</th>
-              <th scope="col" class="c">Status / Kuota</th>
-              <th scope="col" class="c">Tanggal Ditambahkan</th>
+              <th scope="col">Penutupan</th>
+              <th scope="col" class="c">Kuota</th>
+              <th scope="col" class="c">Status</th>
+              <th scope="col">Ditambahkan</th>
               <th scope="col" class="c">Aksi</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="(l, i) in rows" :key="l.id">
               <td class="c muted">{{ nomorAwal + i + 1 }}</td>
-              <td class="nama">{{ l.posisi }}</td>
-              <td>{{ l.perusahaan }}</td>
-              <td class="c">{{ tglPendek(l.penutupan) }}</td>
+              <td class="nama" :title="l.posisi">{{ l.posisi }}</td>
+              <td class="potong" :title="l.perusahaan">{{ l.perusahaan }}</td>
+              <td class="tgl">{{ tglPendek(l.penutupan) }}</td>
+              <td class="c">{{ l.kuota }}</td>
               <td class="c">
-                <span class="st" :class="l.status === 'Aktif' ? 'st--on' : 'st--off'">{{ l.status }}</span>
-                <small class="kuota">Kuota {{ l.kuota }}</small>
+                <span class="st st--tabel" :class="infoStatus(l).kelas">{{ infoStatus(l).label }}</span>
               </td>
-              <td class="c muted">{{ tglPendek(l.ditambahkan) }}</td>
+              <td class="tgl">{{ tglPendek(l.ditambahkan) }}</td>
               <td class="c">
                 <div class="aksi">
                   <button class="ic ic--view" title="Lihat" @click="bukaDetail(l)"><i class="bi bi-eye"></i></button>
@@ -329,16 +354,19 @@ function hapus() {
               </td>
             </tr>
             <tr v-if="!rows.length">
-              <td colspan="7" class="empty">Data lowongan tidak ditemukan.</td>
+              <td colspan="8" class="empty">Data lowongan tidak ditemukan.</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <div class="pager">
-        <button class="pg" :disabled="page === 1" @click="page--"><i class="bi bi-chevron-left"></i></button>
-        <button v-for="n in pages" :key="n" class="pg" :class="{ on: n === page }" @click="page = n">{{ n }}</button>
-        <button class="pg" :disabled="page === pages" @click="page++"><i class="bi bi-chevron-right"></i></button>
+      <div class="foot">
+        <small>Menampilkan <b>{{ dari }}-{{ sampai }}</b> dari <b>{{ filtered.length }}</b> lowongan</small>
+        <div class="pager">
+          <button class="pg" aria-label="Sebelumnya" :disabled="page === 1" @click="page--"><i class="bi bi-chevron-left"></i></button>
+          <button v-for="n in pages" :key="n" class="pg" :class="{ on: n === page }" @click="page = n">{{ n }}</button>
+          <button class="pg" aria-label="Berikutnya" :disabled="page === pages" @click="page++"><i class="bi bi-chevron-right"></i></button>
+        </div>
       </div>
     </section>
 
@@ -359,30 +387,72 @@ function hapus() {
               <h2 class="job-title">{{ detail.posisi }}</h2>
               <div class="job-company"><i class="bi bi-building"></i> {{ detail.perusahaan }}</div>
             </div>
-            <span class="st" :class="detail.status === 'Aktif' ? 'st--on' : 'st--off'"><i></i>{{ detail.status }}</span>
+            <span class="st" :class="infoStatus(detail).kelas"><i></i>{{ infoStatus(detail).label }}</span>
           </div>
 
-          <hr />
+          <!-- pemeriksaan admin -->
+          <div class="periksa">
+            <template v-if="statusAktual(detail) === 'Menunggu'">
+              <p>Lowongan diajukan perusahaan dan belum diperiksa Admin.</p>
+              <p v-if="lewatBatas(detail)" class="periksa__warn">
+                Batas pendaftaran sudah lewat. Perbarui tanggal penutupan sebelum menyetujui.
+              </p>
+
+              <form v-if="formTolak" class="reason" @submit.prevent="tolak">
+                <label for="alasan">Alasan penolakan</label>
+                <textarea
+                  id="alasan"
+                  v-model="alasan"
+                  rows="3"
+                  placeholder="Contoh: Deskripsi pekerjaan belum sesuai."
+                  @input="errorAlasan = ''"
+                ></textarea>
+                <em v-if="errorAlasan">{{ errorAlasan }}</em>
+                <div class="periksa__act">
+                  <button type="button" class="btn btn--ghost" @click="resetTolak">Kembali</button>
+                  <button type="submit" class="btn btn--danger">Kirim Penolakan</button>
+                </div>
+              </form>
+
+              <div v-else class="periksa__act">
+                <button class="btn btn--success" :disabled="lewatBatas(detail)" @click="setujui">
+                  <i class="bi bi-check2"></i> Setujui &amp; Publikasikan
+                </button>
+                <button class="btn btn--danger" @click="formTolak = true">
+                  <i class="bi bi-x-lg"></i> Tolak
+                </button>
+              </div>
+            </template>
+
+            <template v-else-if="statusAktual(detail) === 'Aktif'">
+              <p>Lowongan sudah disetujui dan dapat dilihat alumni.</p>
+              <div class="periksa__act">
+                <button class="btn btn--ghost" @click="tutupLowongan">
+                  <i class="bi bi-slash-circle"></i> Tutup Lowongan
+                </button>
+              </div>
+            </template>
+
+            <template v-else-if="statusAktual(detail) === 'Ditolak'">
+              <p><b>Alasan penolakan:</b> {{ detail.alasanPenolakan || '-' }}</p>
+            </template>
+
+            <p v-else>
+              Lowongan sudah tidak menerima lamaran karena
+              {{ detail.status === 'Aktif' ? 'batas pendaftaran sudah berakhir' : 'sudah ditutup' }}.
+            </p>
+          </div>
 
           <h4 class="sec">Informasi Lowongan</h4>
           <div class="kv">
-            <div><small>Tanggal Penutupan</small><b>{{ tglPanjang(detail.penutupan) }}</b></div>
-            <div><small>Tanggal Ditambahkan</small><b>{{ tglPanjang(detail.ditambahkan) }}</b></div>
-            <div>
-              <small>Status Lowongan</small>
-              <span class="st st--sm" :class="detail.status === 'Aktif' ? 'st--on' : 'st--off'">{{ detail.status }}</span>
-            </div>
-            <div><small>Terakhir Diperbarui</small><b>{{ tglPanjang(detail.diperbarui) }}</b></div>
             <div><small>Tipe Pekerjaan</small><b>{{ detail.tipe }}</b></div>
             <div><small>Kuota</small><b>{{ detail.kuota }} orang</b></div>
+            <div><small>Tanggal Penutupan</small><b>{{ tglPanjang(detail.penutupan) }}</b></div>
+            <div><small>Tanggal Ditambahkan</small><b>{{ tglPanjang(detail.ditambahkan) }}</b></div>
           </div>
-
-          <hr />
 
           <h4 class="sec">Deskripsi Lowongan</h4>
           <p v-for="(p, i) in paragraf" :key="i" class="desc">{{ p }}</p>
-
-          <hr />
 
           <h4 class="sec">Informasi Perusahaan</h4>
           <ul class="pt">
@@ -403,109 +473,33 @@ function hapus() {
 
         <footer class="m-foot">
           <button class="down" title="Ke bawah" @click="keBawah"><i class="bi bi-arrow-down"></i></button>
+          <small class="m-foot__info">Diperbarui: {{ tglPanjang(detail.diperbarui) }}</small>
           <div class="m-foot__act">
             <button class="btn btn--ghost" @click="tutup">Tutup</button>
-            <button class="btn btn--primary" @click="bukaUbah(detail)"><i class="bi bi-pencil-square"></i> Edit Lowongan</button>
           </div>
         </footer>
       </div>
     </div>
 
-    <!-- ========== MODAL TAMBAH / EDIT ========== -->
-    <div v-if="modal === 'tambah' || modal === 'ubah'" class="overlay" @click.self="tutup">
-      <form class="modal" @submit.prevent="simpan">
-        <header class="m-head">
-          <div>
-            <h3>{{ modal === 'tambah' ? 'Tambah Lowongan Kerja' : 'Edit Lowongan Kerja' }}</h3>
-            <p>{{ modal === 'tambah' ? 'Lengkapi informasi lowongan kerja' : 'Perbarui informasi lowongan kerja' }}</p>
-          </div>
-          <button type="button" class="m-close" aria-label="Tutup" @click="tutup"><i class="bi bi-x-lg"></i></button>
-        </header>
+    <!-- ========== MODAL TAMBAH ========== -->
+    <CreateLowongan
+      v-if="modal === 'tambah'"
+      :daftar-perusahaan="companies"
+      :format-tanggal="tglPanjang"
+      @simpan="simpanTambah"
+      @tutup="tutup"
+    />
 
-        <div class="m-body">
-          <h4 class="sec">Informasi Lowongan</h4>
-          <label class="field">
-            <span>Nama Lowongan</span>
-            <input v-model="form.posisi" placeholder="Web Developer" />
-            <em v-if="errors.posisi">{{ errors.posisi }}</em>
-          </label>
-          <label class="field">
-            <span>Perusahaan</span>
-            <select v-model="form.perusahaan">
-              <option v-for="n in opsiPerusahaan" :key="n" :value="n">{{ n }}</option>
-            </select>
-            <em v-if="errors.perusahaan">{{ errors.perusahaan }}</em>
-          </label>
-          <div class="grid2">
-            <label class="field">
-              <span>Tipe Pekerjaan</span>
-              <select v-model="form.tipe">
-                <option v-for="t in tipeOptions" :key="t">{{ t }}</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Kuota (orang)</span>
-              <input v-model="form.kuota" type="number" min="1" />
-              <em v-if="errors.kuota">{{ errors.kuota }}</em>
-            </label>
-          </div>
-          <div class="grid2">
-            <label class="field">
-              <span>Tanggal Penutupan</span>
-              <input v-model="form.penutupan" type="date" />
-              <em v-if="errors.penutupan">{{ errors.penutupan }}</em>
-            </label>
-            <label class="field">
-              <span>Status Lowongan</span>
-              <select v-model="form.status">
-                <option>Aktif</option>
-                <option>Tidak Aktif</option>
-              </select>
-            </label>
-          </div>
-          <div class="grid2">
-            <label class="field">
-              <span>Tanggal Ditambahkan</span>
-              <input :value="tglPanjang(form.ditambahkan)" disabled />
-            </label>
-            <label class="field">
-              <span>Terakhir Diperbarui</span>
-              <input :value="tglPanjang(form.diperbarui)" disabled />
-            </label>
-          </div>
-
-          <h4 class="sec">Deskripsi Lowongan</h4>
-          <label class="field">
-            <textarea v-model="form.deskripsi" rows="6" placeholder="Tulis deskripsi lowongan. Tekan Enter untuk membuat paragraf baru."></textarea>
-            <em v-if="errors.deskripsi">{{ errors.deskripsi }}</em>
-          </label>
-
-          <h4 class="sec">Informasi Perusahaan</h4>
-          <p class="note">Data perusahaan diambil otomatis dari menu Data Perusahaan.</p>
-          <ul class="pt">
-            <li>
-              <i class="bi bi-envelope"></i>
-              <div><small>Email Perusahaan</small><b>{{ infoPerusahaan(form.perusahaan)?.email || '-' }}</b></div>
-            </li>
-            <li>
-              <i class="bi bi-telephone"></i>
-              <div><small>Nomor Telepon</small><b>{{ infoPerusahaan(form.perusahaan)?.telp || '-' }}</b></div>
-            </li>
-            <li>
-              <i class="bi bi-geo-alt"></i>
-              <div><small>Alamat Perusahaan</small><b>{{ infoPerusahaan(form.perusahaan)?.alamat || '-' }}</b></div>
-            </li>
-          </ul>
-        </div>
-
-        <footer class="m-foot m-foot--end">
-          <div class="m-foot__act">
-            <button type="button" class="btn btn--ghost" @click="batalForm">Batal</button>
-            <button type="submit" class="btn btn--primary"><i class="bi bi-check2"></i> Simpan Lowongan</button>
-          </div>
-        </footer>
-      </form>
-    </div>
+    <!-- ========== MODAL EDIT ========== -->
+    <EditLowongan
+      v-if="modal === 'ubah' && detail"
+      :data-lowongan="detail"
+      :label-status="infoStatus(detail).label"
+      :daftar-perusahaan="companies"
+      :format-tanggal="tglPanjang"
+      @simpan="simpanUbah"
+      @tutup="tutup"
+    />
 
     <!-- ========== MODAL HAPUS ========== -->
     <div v-if="modal === 'hapus'" class="overlay" @click.self="tutup">
@@ -533,6 +527,7 @@ function hapus() {
 }
 
 /* header */
+
 .head {
   display: flex;
   align-items: center;
@@ -594,6 +589,7 @@ function hapus() {
 }
 
 /* statistik */
+
 .stats {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -626,9 +622,12 @@ function hapus() {
   font-size: 12px;
 }
 
-.stat__dots {
-  color: #cbd5e1;
-  font-size: 12px;
+.stat__no {
+  font-size: 8px;
+  color: #94a3b8;
+  background: #f1f5f9;
+  border-radius: 5px;
+  padding: 2px 6px;
 }
 
 .stat__value {
@@ -675,6 +674,14 @@ function hapus() {
 
 .stat__icon.orange {
   background: #ffefe0;
+}
+
+.gray {
+  color: #64748b;
+}
+
+.stat__icon.gray {
+  background: #f1f5f9;
 }
 
 /* panel */
@@ -724,6 +731,7 @@ function hapus() {
 }
 
 /* tombol */
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -767,7 +775,18 @@ function hapus() {
   background: #dc2626;
 }
 
+.btn--success {
+  background: #16a34a;
+  color: #fff;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* toolbar */
+
 .toolbar {
   display: flex;
   gap: 10px;
@@ -842,14 +861,16 @@ function hapus() {
 }
 
 /* tabel */
+
 .table-wrap {
   overflow-x: auto;
+  border: 1px solid #e5eaf3;
   border-radius: 10px;
 }
 
 table {
   width: 100%;
-  min-width: 800px;
+  min-width: 820px;
   border-collapse: collapse;
   table-layout: fixed;
 }
@@ -862,16 +883,18 @@ thead th {
   text-transform: uppercase;
   color: #475569;
   text-align: left;
-  padding: 11px 10px;
-  border-top: 1px solid #eef2f8;
-  border-bottom: 1px solid #eef2f8;
+  padding: 12px 8px;
+  border-bottom: 1px solid #e5eaf3;
+  white-space: nowrap;
 }
 
 tbody td {
-  padding: 13px 10px;
+  height: 52px;
+  padding: 8px;
   border-bottom: 1px solid #f1f5f9;
   vertical-align: middle;
   font-size: 11px;
+  color: #334155;
 }
 
 tbody tr:hover {
@@ -886,15 +909,21 @@ tbody tr:hover {
   color: var(--muted, #64748b);
 }
 
-.nama {
-  font-weight: 700;
+.nama,
+.potong,
+.tgl {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.kuota {
-  display: block;
-  margin-top: 3px;
-  font-size: 9px;
-  color: #94a3b8;
+.nama {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .st {
@@ -927,39 +956,79 @@ tbody tr:hover {
   border: 1px solid #e2e8f0;
 }
 
-.st--sm {
-  font-size: 9px;
-  padding: 2px 9px;
+.st--wait {
+  color: #b45309;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+}
+
+.st--reject {
+  color: #b91c1c;
+  background: #fee2e2;
+  border: 1px solid #fecaca;
+}
+
+.st--tabel {
+  vertical-align: middle;
+  justify-content: center;
+  width: 76px;
+  padding-right: 0;
+  padding-left: 0;
 }
 
 .aksi {
   display: inline-flex;
+  vertical-align: middle;
   gap: 8px;
 }
 
 .ic {
-  border: 0;
-  background: transparent;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 8px;
   font-size: 13px;
   cursor: pointer;
-  padding: 2px;
-  transition: transform 0.15s;
-}
-
-.ic:hover {
-  transform: scale(1.18);
+  transition: 0.2s;
 }
 
 .ic--view {
   color: #2563eb;
+  background: #eff5ff;
+  border-color: #dbeafe;
+}
+
+.ic--view:hover {
+  color: #fff;
+  background: #2563eb;
+  border-color: #2563eb;
 }
 
 .ic--edit {
-  color: #f59e0b;
+  color: #d97706;
+  background: #fff7e6;
+  border-color: #fde8bf;
+}
+
+.ic--edit:hover {
+  color: #fff;
+  background: #f59e0b;
+  border-color: #f59e0b;
 }
 
 .ic--del {
   color: #ef4444;
+  background: #fef0f0;
+  border-color: #fcdada;
+}
+
+.ic--del:hover {
+  color: #fff;
+  background: #ef4444;
+  border-color: #ef4444;
 }
 
 .empty {
@@ -968,24 +1037,42 @@ tbody tr:hover {
   padding: 28px 0 !important;
 }
 
-.pager {
+.foot {
   display: flex;
-  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
   margin-top: 14px;
 }
 
+.foot small {
+  font-size: 10.5px;
+  color: var(--muted, #64748b);
+}
+
+.foot small b {
+  color: #0f172a;
+}
+
+.pager {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+
 .pg {
-  min-width: 24px;
-  height: 24px;
+  min-width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   font: inherit;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 600;
   color: #475569;
   background: #fff;
   border: 1px solid #dbe3f0;
-  border-radius: 6px;
+  border-radius: 8px;
   cursor: pointer;
 }
 
@@ -1006,6 +1093,7 @@ tbody tr:hover {
 }
 
 /* ===== modal ===== */
+
 .overlay {
   position: fixed;
   inset: 0;
@@ -1018,8 +1106,8 @@ tbody tr:hover {
 
 .modal {
   width: 100%;
-  max-width: 480px;
-  max-height: calc(100vh - 32px);
+  max-width: 500px;
+  max-height: 85vh;
   display: flex;
   flex-direction: column;
   background: #fff;
@@ -1038,7 +1126,8 @@ tbody tr:hover {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 18px 22px 14px;
+  padding: 16px 22px 12px;
+  border-bottom: 1px solid #eef2f8;
 }
 
 .m-head h3 {
@@ -1071,17 +1160,12 @@ tbody tr:hover {
 .m-body {
   flex: 1;
   overflow-y: auto;
-  padding: 6px 22px 18px;
+  padding: 16px 22px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
-.m-body hr {
-  border: 0;
-  border-top: 1px solid #eef2f8;
-  margin: 4px 0;
-}
 
 .plain {
   margin: 0 0 6px;
@@ -1112,6 +1196,12 @@ tbody tr:hover {
 .m-foot__act {
   display: flex;
   gap: 8px;
+  margin-left: auto;
+}
+
+.m-foot__info {
+  font-size: 10px;
+  color: #94a3b8;
 }
 
 .down {
@@ -1132,6 +1222,7 @@ tbody tr:hover {
 }
 
 /* detail */
+
 .title-row {
   display: flex;
   align-items: flex-start;
@@ -1141,20 +1232,20 @@ tbody tr:hover {
 
 .job-title {
   margin: 0;
-  font-size: 20px;
+  font-size: 17px;
   font-weight: 700;
   color: #2563eb;
-  line-height: 1.2;
+  line-height: 1.3;
 }
 
 .job-company {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 4px;
   font-size: 11.5px;
   font-weight: 600;
-  color: #334155;
+  color: #475569;
 }
 
 .job-company i {
@@ -1162,7 +1253,9 @@ tbody tr:hover {
 }
 
 .sec {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid #eef2f8;
   font-size: 12px;
   font-weight: 700;
   color: #0f172a;
@@ -1171,14 +1264,20 @@ tbody tr:hover {
 .kv {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 14px 20px;
+  gap: 0 16px;
 }
 
 .kv > div {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
   align-items: flex-start;
+  padding: 8px 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.kv > div:nth-last-child(-n + 2) {
+  border-bottom: 0;
 }
 
 .kv small {
@@ -1187,8 +1286,9 @@ tbody tr:hover {
 }
 
 .kv b {
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #0f172a;
 }
 
 .desc {
@@ -1199,18 +1299,23 @@ tbody tr:hover {
 }
 
 .pt {
+  flex-shrink: 0;
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  border: 1px solid #e5eaf3;
+  border-radius: 10px;
 }
 
 .pt li {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  padding: 9px 12px;
+}
+
+.pt li + li {
+  border-top: 1px solid #eef2f8;
 }
 
 .pt li > i {
@@ -1233,75 +1338,70 @@ tbody tr:hover {
 
 .pt b {
   font-size: 11.5px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.4;
   word-break: break-word;
 }
 
-.note {
-  margin: -4px 0 0;
-  font-size: 10px;
-  color: #94a3b8;
+/* pemeriksaan admin */
+.periksa {
+  padding: 10px 12px;
+  border: 1px solid #dbeafe;
+  border-radius: 10px;
+  background: #f8fbff;
 }
 
-/* form */
-.grid2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+.periksa p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #334155;
+  overflow-wrap: anywhere;
 }
 
-.field {
+.periksa p.periksa__warn {
+  margin-top: 6px;
+  color: #b45309;
+}
+
+.periksa__act {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.reason {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  min-width: 0;
+  gap: 6px;
+  margin-top: 10px;
 }
 
-.field span {
+.reason label {
   font-size: 10px;
   font-weight: 600;
-  color: #475569;
 }
 
-.field input, .field select, .field textarea {
+.reason textarea {
+  box-sizing: border-box;
   width: 100%;
-  padding: 0 10px;
+  padding: 8px 10px;
   font: inherit;
   font-size: 11px;
-  color: #0f172a;
-  background: #fff;
   border: 1px solid #dbe3f0;
   border-radius: 8px;
-  outline: 0;
-}
-
-.field input, .field select {
-  height: 34px;
-}
-
-.field textarea {
-  padding: 8px 10px;
   resize: vertical;
-  line-height: 1.5;
 }
 
-.field input:focus, .field select:focus, .field textarea:focus {
-  border-color: #2563eb;
-}
-
-.field input:disabled {
-  background: #f8fafc;
-  color: #64748b;
-}
-
-.field em {
+.reason em {
   font-style: normal;
   font-size: 10px;
   color: #ef4444;
 }
 
 /* responsif */
+
 @media (max-width: 1100px) {
   .stats {
     grid-template-columns: repeat(2, 1fr);
@@ -1312,10 +1412,12 @@ tbody tr:hover {
   .stats {
     grid-template-columns: 1fr;
   }
+
   .toolbar {
     flex-direction: column;
   }
-  .grid2, .kv {
+
+  .kv {
     grid-template-columns: 1fr;
   }
 }

@@ -1,6 +1,6 @@
 
 <script setup>
-import heroImg from '../assets/images/hero bkk.png'
+import heroImg from '../../assets/images/hero bkk.png'
 </script>
 
 <template>

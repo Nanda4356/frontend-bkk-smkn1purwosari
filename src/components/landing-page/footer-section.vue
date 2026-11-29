@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from 'vue'
-import logoImg from '../assets/images/logo bkk.png'
+import logoImg from '../../assets/images/logo bkk.png'
 
 const year = new Date().getFullYear()
 const email = ref('')

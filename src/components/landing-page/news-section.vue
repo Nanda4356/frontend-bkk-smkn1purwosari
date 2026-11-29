@@ -38,8 +38,8 @@ const others = [
   { id: 3, title: 'Kunjungan Industri ke PT Amerta Indah Otsuka', date: '17 Februari 2025', image: 'news 7 bkk.png' },
 ]
 
-// gambar disimpan di src/assets/images/news/
-const img = (name) => new URL(`../assets/images/${name}`, import.meta.url).href
+// Gambar disimpan di src/assets/images/
+const img = (name) => new URL(`../../assets/images/${name}`, import.meta.url).href
 </script>
 
 <template>

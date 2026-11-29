@@ -2,7 +2,6 @@
 import { ref, computed, watch } from 'vue'
 
 const STORAGE_KEY = 'bkk-lamaran-v2'
-const BASE = { total: 128, menunggu: 24, seleksi: 46, diterima: 38 }
 
 const statusList = ['Menunggu Diproses', 'Diproses', 'Wawancara', 'Diterima', 'Ditolak']
 const statusClass = {
@@ -122,16 +121,6 @@ watch(
   { deep: true },
 )
 
-/* daftar perusahaan untuk saran isian (diambil dari halaman Data Perusahaan) */
-function loadPerusahaan() {
-  try {
-    const r = JSON.parse(localStorage.getItem('bkk-perusahaan-v2') || 'null')
-    if (Array.isArray(r) && r.length) return r.map((p) => p.nama)
-  } catch (e) {}
-  return ['PT Maju Jaya', 'CV Teknologi Mandiri', 'PT Industri Sejahtera', 'PT Astra Honda Motor', 'CV Barkah Mandiri']
-}
-const saranPerusahaan = ref(loadPerusahaan())
-
 /* ---------- util ---------- */
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 
@@ -139,6 +128,12 @@ function tglPanjang(iso) {
   if (!iso) return '-'
   const [y, m, d] = iso.split('-')
   return `${Number(d)} ${BULAN[Number(m) - 1]} ${y}`
+}
+
+function tglSingkat(iso) {
+  if (!iso) return '-'
+  const [y, m, d] = iso.split('-')
+  return `${d} ${BULAN[Number(m) - 1].slice(0, 3)} ${y}`
 }
 
 function today() {
@@ -158,22 +153,17 @@ function inisial(nama) {
 }
 
 const warnaAvatar = ['a-blue', 'a-purple', 'a-green', 'a-orange', 'a-red']
-const warna = (id, i = 0) => warnaAvatar[(Number(String(id).slice(-1)) + i) % warnaAvatar.length]
+const warna = (id) => warnaAvatar[Number(String(id).slice(-1)) % warnaAvatar.length]
 
 const fmt = (n) => new Intl.NumberFormat('id-ID').format(n)
 
 /* ---------- statistik ---------- */
-const cnt = (arr, fn) => arr.filter(fn).length
-const isSeleksi = (l) => l.status === 'Diproses' || l.status === 'Wawancara'
+const hitung = (...status) => list.value.filter((l) => status.includes(l.status)).length
 
-const totalLamaran = computed(() => Math.max(0, BASE.total + list.value.length - seed.length))
-const menunggu = computed(
-  () => Math.max(0, BASE.menunggu + cnt(list.value, (l) => l.status === 'Menunggu Diproses') - cnt(seed, (l) => l.status === 'Menunggu Diproses')),
-)
-const seleksi = computed(() => Math.max(0, BASE.seleksi + cnt(list.value, isSeleksi) - cnt(seed, isSeleksi)))
-const diterima = computed(
-  () => Math.max(0, BASE.diterima + cnt(list.value, (l) => l.status === 'Diterima') - cnt(seed, (l) => l.status === 'Diterima')),
-)
+const totalLamaran = computed(() => list.value.length)
+const menunggu = computed(() => hitung('Menunggu Diproses'))
+const seleksi = computed(() => hitung('Diproses', 'Wawancara'))
+const diterima = computed(() => hitung('Diterima'))
 
 const stats = computed(() => [
   { no: '01', icon: 'bi-folder2', tone: 'blue', value: totalLamaran.value, label: 'Total Lamaran', foot: 'Jumlah seluruh lamaran yang masuk' },
@@ -206,8 +196,6 @@ function lolosWaktu(l) {
   return selisih >= 0 && selisih <= Number(fWaktu.value)
 }
 
-const isFiltering = computed(() => !!(q.value.trim() || fStatus.value || fWaktu.value))
-
 const filtered = computed(() => {
   const k = q.value.trim().toLowerCase()
   return list.value.filter((l) => {
@@ -231,7 +219,6 @@ watch(pages, (n) => {
   if (page.value > n) page.value = n
 })
 
-const jumlahTampil = computed(() => (isFiltering.value ? filtered.value.length : totalLamaran.value))
 const dari = computed(() => (filtered.value.length ? nomorAwal.value + 1 : 0))
 const sampai = computed(() => nomorAwal.value + rows.value.length)
 
@@ -268,11 +255,9 @@ function showToast(t) {
   toastTimer = setTimeout(() => (toast.value = ''), 2600)
 }
 
-const modal = ref(null) // 'detail' | 'ubah'
+const modal = ref(null) // 'detail'
 const detailId = ref(null)
 const detail = computed(() => list.value.find((l) => l.id === detailId.value))
-const form = ref({})
-const errors = ref({})
 
 const alur = computed(() => {
   if (!detail.value) return []
@@ -309,48 +294,8 @@ function bukaDetail(l) {
   modal.value = 'detail'
 }
 
-function bukaUbah(l) {
-  saranPerusahaan.value = loadPerusahaan()
-  form.value = JSON.parse(JSON.stringify(l))
-  errors.value = {}
-  modal.value = 'ubah'
-}
-
 function tutup() {
   modal.value = null
-}
-
-function batalForm() {
-  modal.value = 'detail'
-}
-
-function validasi() {
-  const e = {}
-  const f = form.value
-  if (!f.nama.trim()) e.nama = 'Nama alumni wajib diisi'
-  if (!/^\d{10}$/.test(f.nisn)) e.nisn = 'NISN harus 10 digit angka'
-  if (!f.jurusan.trim()) e.jurusan = 'Jurusan wajib diisi'
-  if (f.telp.replace(/\D/g, '').length < 8) e.telp = 'No. telepon minimal 8 digit'
-  if (!f.lowongan.trim()) e.lowongan = 'Nama lowongan wajib diisi'
-  if (!f.perusahaan.trim()) e.perusahaan = 'Nama perusahaan wajib diisi'
-  if (!/^\d{4}$/.test(String(f.tahun))) e.tahun = 'Isi tahun, contoh 2025'
-  if (!f.tanggal) e.tanggal = 'Tanggal melamar wajib diisi'
-  if (!f.penutupan) e.penutupan = 'Tanggal penutupan wajib diisi'
-  errors.value = e
-  return Object.keys(e).length === 0
-}
-
-function simpan() {
-  if (!validasi()) return
-  const data = JSON.parse(JSON.stringify(form.value))
-  data.nama = data.nama.trim()
-  data.tahun = Number(data.tahun)
-  data.catatan = data.catatan.trim()
-  data.diperbarui = today()
-  const i = list.value.findIndex((l) => l.id === data.id)
-  if (i !== -1) list.value[i] = data
-  detailId.value = data.id
-  modal.value = 'detail'
 }
 </script>
 
@@ -418,13 +363,13 @@ function simpan() {
       <div class="table-wrap">
         <table>
           <colgroup>
-            <col style="width: 48px" />
-            <col style="width: 24%" />
-            <col style="width: 16%" />
-            <col style="width: 16%" />
+            <col style="width: 5%" />
+            <col style="width: 23%" />
+            <col style="width: 17%" />
+            <col style="width: 18%" />
             <col style="width: 13%" />
-            <col style="width: 15%" />
-            <col style="width: 76px" />
+            <col style="width: 17%" />
+            <col style="width: 7%" />
           </colgroup>
           <thead>
             <tr>
@@ -433,7 +378,7 @@ function simpan() {
               <th scope="col">Lowongan</th>
               <th scope="col">Perusahaan</th>
               <th scope="col">Tanggal Melamar</th>
-              <th scope="col">Status Lamaran</th>
+              <th scope="col" class="c">Status Lamaran</th>
               <th scope="col" class="c">Aksi</th>
             </tr>
           </thead>
@@ -442,24 +387,27 @@ function simpan() {
               <td class="c muted">{{ nomorAwal + i + 1 }}</td>
               <td>
                 <div class="alumni">
-                  <span class="avatar" :class="warna(l.id, i)">{{ inisial(l.nama) }}</span>
+                  <span class="avatar" :class="warna(l.id)">{{ inisial(l.nama) }}</span>
                   <div class="alumni__info">
-                    <b>{{ l.nama }}</b>
-                    <small>NISN: {{ l.nisn }} • {{ l.jurusan }}</small>
+                    <b :title="l.nama">{{ l.nama }}</b>
+                    <small>NISN {{ l.nisn }} • {{ l.jurusan }}</small>
                   </div>
                 </div>
               </td>
-              <td>{{ l.lowongan }}</td>
-              <td>{{ l.perusahaan }}</td>
-              <td>{{ tglPanjang(l.tanggal) }}</td>
               <td>
-                <span class="status" :class="statusClass[l.status]"><i></i>{{ l.status }}</span>
+                <span class="teks teks--tebal" :title="l.lowongan">{{ l.lowongan }}</span>
+              </td>
+              <td>
+                <span class="teks" :title="l.perusahaan">{{ l.perusahaan }}</span>
+              </td>
+              <td class="nowrap">{{ tglSingkat(l.tanggal) }}</td>
+              <td class="c">
+                <span class="status status--tabel" :class="statusClass[l.status]"><i></i>{{ l.status }}</span>
               </td>
               <td class="c">
-                <div class="aksi">
-                  <button class="ic ic--view" title="Lihat" @click="bukaDetail(l)"><i class="bi bi-eye"></i></button>
-                  <button class="ic ic--edit" title="Ubah" @click="bukaUbah(l)"><i class="bi bi-pencil-square"></i></button>
-                </div>
+                <button class="ic ic--view" title="Lihat detail" aria-label="Lihat detail" @click="bukaDetail(l)">
+                  <i class="bi bi-eye"></i>
+                </button>
               </td>
             </tr>
             <tr v-if="!rows.length">
@@ -470,12 +418,16 @@ function simpan() {
       </div>
 
       <div class="foot">
+        <small>
+          Menampilkan <b>{{ dari }}-{{ sampai }}</b>
+          dari <b>{{ fmt(filtered.length) }}</b> lamaran
+        </small>
+
         <div class="pager">
           <button class="pg" :disabled="page === 1" @click="page--"><i class="bi bi-chevron-left"></i></button>
           <button v-for="n in pages" :key="n" class="pg" :class="{ on: n === page }" @click="page = n">{{ n }}</button>
           <button class="pg" :disabled="page === pages" @click="page++"><i class="bi bi-chevron-right"></i></button>
         </div>
-        <small>Menampilkan {{ dari }}–{{ sampai }} dari {{ fmt(jumlahTampil) }} lamaran</small>
       </div>
     </section>
 
@@ -497,20 +449,44 @@ function simpan() {
             <section class="col">
               <h4 class="sec">Informasi Alumni</h4>
               <dl class="dl">
-                <div><dt>NISN:</dt><dd>{{ detail.nisn }}</dd></div>
-                <div><dt>Jurusan:</dt><dd>{{ detail.jurusan }}</dd></div>
-                <div><dt>Tahun Lulus:</dt><dd>{{ detail.tahun }}</dd></div>
-                <div><dt>Telepon:</dt><dd>{{ maskTelp(detail.telp) }}</dd></div>
+                <div>
+                  <dt>NISN</dt>
+                  <dd>{{ detail.nisn }}</dd>
+                </div>
+                <div>
+                  <dt>Jurusan</dt>
+                  <dd>{{ detail.jurusan }}</dd>
+                </div>
+                <div>
+                  <dt>Tahun Lulus</dt>
+                  <dd>{{ detail.tahun }}</dd>
+                </div>
+                <div>
+                  <dt>Telepon</dt>
+                  <dd>{{ maskTelp(detail.telp) }}</dd>
+                </div>
               </dl>
             </section>
 
             <section class="col">
               <h4 class="sec">Informasi Lowongan</h4>
               <dl class="dl">
-                <div><dt>Posisi:</dt><dd>{{ detail.lowongan }}</dd></div>
-                <div><dt>Perusahaan:</dt><dd>{{ detail.perusahaan }}</dd></div>
-                <div><dt>Penutupan:</dt><dd>{{ tglPanjang(detail.penutupan) }}</dd></div>
-                <div><dt>Melamar:</dt><dd>{{ tglPanjang(detail.tanggal) }}</dd></div>
+                <div>
+                  <dt>Posisi</dt>
+                  <dd>{{ detail.lowongan }}</dd>
+                </div>
+                <div>
+                  <dt>Perusahaan</dt>
+                  <dd>{{ detail.perusahaan }}</dd>
+                </div>
+                <div>
+                  <dt>Tanggal Melamar</dt>
+                  <dd>{{ tglPanjang(detail.tanggal) }}</dd>
+                </div>
+                <div>
+                  <dt>Batas Penutupan</dt>
+                  <dd>{{ tglPanjang(detail.penutupan) }}</dd>
+                </div>
               </dl>
             </section>
           </div>
@@ -527,9 +503,7 @@ function simpan() {
           </div>
           <div v-else class="file file--empty">Belum ada dokumen terlampir.</div>
 
-          <hr />
-
-          <section>
+          <section class="progress">
             <h4 class="sec">Perkembangan Lamaran</h4>
             <div class="flow">
               <template v-for="(st, i) in alur" :key="st.label">
@@ -537,7 +511,10 @@ function simpan() {
                 <i v-if="i < alur.length - 1" class="bi bi-arrow-right flow__arrow"></i>
               </template>
             </div>
-            <p class="note">{{ tglPanjang(detail.diperbarui) }} • {{ catatanTerakhir }}</p>
+            <div class="note">
+              <p>{{ catatanTerakhir }}</p>
+              <small>Diperbarui {{ tglPanjang(detail.diperbarui) }}</small>
+            </div>
           </section>
         </div>
 
@@ -547,118 +524,9 @@ function simpan() {
             <button v-if="detail.status === 'Menunggu Diproses'" class="btn btn--primary" @click="kirimKePerusahaan">
               <i class="bi bi-send"></i> Kirim ke Perusahaan
             </button>
-            <button v-else class="btn btn--primary" @click="bukaUbah(detail)">
-              <i class="bi bi-pencil-square"></i> Edit Lamaran
-            </button>
           </div>
         </footer>
       </div>
-    </div>
-
-    <!-- ========== MODAL EDIT ========== -->
-    <div v-if="modal === 'ubah'" class="overlay" @click.self="tutup">
-      <form class="modal" @submit.prevent="simpan">
-        <header class="m-head">
-          <div>
-            <h3>Edit Lamaran Kerja</h3>
-            <p>Perbarui data lamaran dan status seleksi</p>
-          </div>
-          <button type="button" class="m-close" aria-label="Tutup" @click="tutup"><i class="bi bi-x-lg"></i></button>
-        </header>
-
-        <div class="m-body">
-          <h4 class="sec">Informasi Alumni</h4>
-
-          <label class="field">
-            <span>Nama Lengkap</span>
-            <input v-model="form.nama" placeholder="Andi Saputra" />
-            <em v-if="errors.nama">{{ errors.nama }}</em>
-          </label>
-
-          <div class="grid2">
-            <label class="field">
-              <span>NISN</span>
-              <input v-model="form.nisn" maxlength="10" inputmode="numeric" placeholder="0054236910" />
-              <em v-if="errors.nisn">{{ errors.nisn }}</em>
-            </label>
-            <label class="field">
-              <span>Jurusan</span>
-              <input v-model="form.jurusan" placeholder="RPL" />
-              <em v-if="errors.jurusan">{{ errors.jurusan }}</em>
-            </label>
-          </div>
-
-          <div class="grid2">
-            <label class="field">
-              <span>Tahun Lulus</span>
-              <input v-model="form.tahun" maxlength="4" inputmode="numeric" placeholder="2025" />
-              <em v-if="errors.tahun">{{ errors.tahun }}</em>
-            </label>
-            <label class="field">
-              <span>No. Telepon</span>
-              <input v-model="form.telp" placeholder="0812-3456-7890" />
-              <em v-if="errors.telp">{{ errors.telp }}</em>
-            </label>
-          </div>
-
-          <h4 class="sec">Informasi Lamaran</h4>
-
-          <div class="grid2">
-            <label class="field">
-              <span>Lowongan</span>
-              <input v-model="form.lowongan" placeholder="Web Developer" />
-              <em v-if="errors.lowongan">{{ errors.lowongan }}</em>
-            </label>
-            <label class="field">
-              <span>Perusahaan</span>
-              <input v-model="form.perusahaan" list="daftar-perusahaan" placeholder="PT Maju Jaya" />
-              <datalist id="daftar-perusahaan">
-                <option v-for="n in saranPerusahaan" :key="n" :value="n"></option>
-              </datalist>
-              <em v-if="errors.perusahaan">{{ errors.perusahaan }}</em>
-            </label>
-          </div>
-
-          <div class="grid2">
-            <label class="field">
-              <span>Tanggal Melamar</span>
-              <input v-model="form.tanggal" type="date" />
-              <em v-if="errors.tanggal">{{ errors.tanggal }}</em>
-            </label>
-            <label class="field">
-              <span>Tanggal Penutupan</span>
-              <input v-model="form.penutupan" type="date" />
-              <em v-if="errors.penutupan">{{ errors.penutupan }}</em>
-            </label>
-          </div>
-
-          <label class="field">
-            <span>Status Lamaran</span>
-            <select v-model="form.status">
-              <option v-for="s in statusList" :key="s">{{ s }}</option>
-            </select>
-          </label>
-
-          <label class="field">
-            <span>Nama Berkas CV</span>
-            <input v-model="form.cv" placeholder="CV_Andi_Saputra.pdf" />
-          </label>
-
-          <h4 class="sec">Catatan Admin</h4>
-
-          <label class="field">
-            <textarea v-model="form.catatan" rows="4" placeholder="Tulis catatan untuk lamaran ini, misalnya jadwal wawancara atau alasan penolakan."></textarea>
-          </label>
-        </div>
-
-        <footer class="m-foot">
-          <small>Terakhir diperbarui: {{ tglPanjang(form.diperbarui) }}</small>
-          <div class="m-foot__act">
-            <button type="button" class="btn btn--ghost" @click="batalForm">Batal</button>
-            <button type="submit" class="btn btn--primary"><i class="bi bi-check2"></i> Simpan Perubahan</button>
-          </div>
-        </footer>
-      </form>
     </div>
 
     <div v-if="toast" class="toast">{{ toast }}</div>
@@ -973,38 +841,48 @@ function simpan() {
 /* tabel */
 .table-wrap {
   overflow-x: auto;
+  border: 1px solid #e5eaf3;
   border-radius: 10px;
 }
 
 table {
   width: 100%;
-  min-width: 860px;
+  min-width: 960px;
   border-collapse: collapse;
   table-layout: fixed;
 }
 
 thead th {
+  height: 40px;
+  padding: 0 12px;
   background: #f8fafc;
-  font-size: 9px;
+  border-bottom: 1px solid #e5eaf3;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #475569;
   text-align: left;
-  padding: 11px 10px;
-  border-top: 1px solid #eef2f8;
-  border-bottom: 1px solid #eef2f8;
+  vertical-align: middle;
+  white-space: nowrap;
+  color: #475569;
 }
 
 tbody td {
-  padding: 12px 10px;
-  border-bottom: 1px solid #f1f5f9;
-  vertical-align: middle;
+  height: 56px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #eef2f8;
   font-size: 11px;
+  line-height: 1.4;
+  text-align: left;
+  vertical-align: middle;
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 tbody tr:hover {
-  background: #fafcff;
+  background: #f8fbff;
 }
 
 .c {
@@ -1013,6 +891,24 @@ tbody tr:hover {
 
 .muted {
   color: var(--muted, #64748b);
+}
+
+.nowrap {
+  white-space: nowrap;
+  color: #334155;
+}
+
+.teks {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #334155;
+}
+
+.teks--tebal {
+  font-weight: 600;
+  color: #0f172a;
 }
 
 /* alumni + avatar */
@@ -1030,19 +926,26 @@ tbody tr:hover {
   min-width: 0;
 }
 
+.alumni__info b,
+.alumni__info small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .alumni__info b {
   font-size: 11px;
   font-weight: 700;
 }
 
 .alumni__info small {
-  font-size: 9px;
+  font-size: 9.5px;
   color: #94a3b8;
 }
 
 .avatar {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -1095,9 +998,11 @@ tbody tr:hover {
   background: currentColor;
 }
 
-.status--sm {
-  font-size: 9px;
-  padding: 2px 9px;
+.status--tabel {
+  justify-content: center;
+  width: 130px;
+  height: 24px;
+  padding: 0 8px;
 }
 
 .status.wait {
@@ -1131,30 +1036,29 @@ tbody tr:hover {
 }
 
 /* aksi */
-.aksi {
-  display: inline-flex;
-  gap: 8px;
-}
-
 .ic {
-  border: 0;
-  background: transparent;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
   font-size: 13px;
   cursor: pointer;
-  padding: 2px;
-  transition: transform 0.15s;
-}
-
-.ic:hover {
-  transform: scale(1.18);
+  transition: 0.2s;
 }
 
 .ic--view {
   color: #2563eb;
+  background: #eff5ff;
+  border-color: #dbeafe;
 }
 
-.ic--edit {
-  color: #f59e0b;
+.ic--view:hover {
+  background: #2563eb;
+  border-color: #2563eb;
+  color: #fff;
 }
 
 .empty {
@@ -1178,23 +1082,27 @@ tbody tr:hover {
   color: var(--muted, #64748b);
 }
 
+.foot b {
+  color: #0f172a;
+}
+
 .pager {
   display: flex;
   gap: 6px;
 }
 
 .pg {
-  min-width: 24px;
-  height: 24px;
+  min-width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   font: inherit;
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 600;
   color: #475569;
   background: #fff;
   border: 1px solid #dbe3f0;
-  border-radius: 6px;
+  border-radius: 8px;
   cursor: pointer;
 }
 
@@ -1227,8 +1135,8 @@ tbody tr:hover {
 
 .modal {
   width: 100%;
-  max-width: 480px;
-  max-height: calc(100vh - 32px);
+  max-width: 540px;
+  max-height: 85vh;
   display: flex;
   flex-direction: column;
   background: #fff;
@@ -1243,19 +1151,14 @@ tbody tr:hover {
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 18px 22px 14px;
+  padding: 14px 22px;
+  border-bottom: 1px solid #eef2f8;
 }
 
 .m-head h3 {
   margin: 0;
   font-size: 14px;
   font-weight: 700;
-}
-
-.m-head p {
-  margin: 2px 0 0;
-  font-size: 10px;
-  color: var(--muted, #64748b);
 }
 
 .m-close {
@@ -1276,16 +1179,14 @@ tbody tr:hover {
 .m-body {
   flex: 1;
   overflow-y: auto;
-  padding: 6px 22px 18px;
+  padding: 16px 22px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
-.m-body hr {
-  border: 0;
-  border-top: 1px solid #eef2f8;
-  margin: 4px 0;
+.m-body > * {
+  flex-shrink: 0;
 }
 
 .m-foot {
@@ -1297,11 +1198,6 @@ tbody tr:hover {
   padding: 14px 22px;
   border-top: 1px solid #eef2f8;
   background: #fafbfe;
-}
-
-.m-foot small {
-  font-size: 9.5px;
-  color: #94a3b8;
 }
 
 .m-foot--end {
@@ -1319,11 +1215,9 @@ tbody tr:hover {
 }
 
 .m-head--cap h3 {
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #64748b;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
 }
 
 .title-row {
@@ -1335,48 +1229,65 @@ tbody tr:hover {
 
 .name {
   margin: 0;
-  font-size: 22px;
+  font-size: 17px;
   font-weight: 700;
-  line-height: 1.2;
+  line-height: 1.3;
   color: #0f172a;
+  overflow-wrap: anywhere;
 }
 
 .cols {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 20px;
-  margin-top: 4px;
+  gap: 12px;
+}
+
+.col {
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid #e5eaf3;
+  border-radius: 10px;
 }
 
 .sec {
-  margin: 0 0 10px;
+  margin: 0 0 6px;
   font-size: 12px;
   font-weight: 700;
+  line-height: 1.4;
   color: #0f172a;
 }
 
 .dl {
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 
 .dl > div {
-  display: flex;
-  gap: 8px;
-  font-size: 11px;
+  padding: 7px 0;
+}
+
+.dl > div + div {
+  border-top: 1px solid #f1f5f9;
+}
+
+.dl > div:last-child {
+  padding-bottom: 0;
 }
 
 .dl dt {
-  flex: 0 0 74px;
+  margin: 0;
+  font-size: 10px;
+  font-weight: 400;
+  line-height: 1.4;
   color: #64748b;
 }
 
 .dl dd {
-  margin: 0;
+  margin: 2px 0 0;
+  font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.4;
   color: #0f172a;
+  overflow-wrap: anywhere;
 }
 
 .file {
@@ -1449,6 +1360,7 @@ tbody tr:hover {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  margin-top: 4px;
 }
 
 .flow__arrow {
@@ -1456,67 +1368,31 @@ tbody tr:hover {
   color: #94a3b8;
 }
 
+.progress {
+  padding-top: 14px;
+  border-top: 1px solid #eef2f8;
+}
+
 .note {
-  margin: 10px 0 0;
-  font-size: 10.5px;
-  color: #64748b;
-}
-
-/* form */
-.grid2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-
-.field span {
-  font-size: 10px;
-  font-weight: 600;
-  color: #475569;
-}
-
-.field input,
-.field select,
-.field textarea {
-  width: 100%;
-  padding: 0 10px;
-  font: inherit;
-  font-size: 11px;
-  color: #0f172a;
-  background: #fff;
-  border: 1px solid #dbe3f0;
+  margin-top: 12px;
+  padding: 10px 12px;
   border-radius: 8px;
-  outline: 0;
+  background: #f8fafc;
 }
 
-.field input,
-.field select {
-  height: 34px;
-}
-
-.field textarea {
-  padding: 8px 10px;
-  resize: vertical;
+.note p {
+  margin: 0;
+  font-size: 11px;
   line-height: 1.5;
+  color: #334155;
+  overflow-wrap: anywhere;
 }
 
-.field input:focus,
-.field select:focus,
-.field textarea:focus {
-  border-color: #2563eb;
-}
-
-.field em {
-  font-style: normal;
+.note small {
+  display: block;
+  margin-top: 4px;
   font-size: 10px;
-  color: #ef4444;
+  color: #94a3b8;
 }
 
 .toast {
@@ -1545,7 +1421,6 @@ tbody tr:hover {
     grid-template-columns: 1fr;
   }
 
-  .grid2,
   .cols {
     grid-template-columns: 1fr;
   }

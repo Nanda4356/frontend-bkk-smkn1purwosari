@@ -40,7 +40,7 @@ const jobs = [
 ]
 
 // logo disimpan di src/assets/images/logos/
-const logoUrl = (name) => new URL(`../assets/images/${name}`, import.meta.url).href
+const logoUrl = (name) => new URL(`../../assets/images/${name}`, import.meta.url).href
 </script>
 
 <template>

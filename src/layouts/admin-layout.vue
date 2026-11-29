@@ -1,48 +1,59 @@
 <script setup>
-import { ref } from 'vue'
-import { RouterLink, RouterView, useRouter } from 'vue-router'
-import logoImg from '../assets/images/logo bkk.png'
+import { ref } from "vue";
+import { RouterLink, RouterView, useRouter } from "vue-router";
+import logoImg from "../assets/images/logo bkk.png";
+import avatarImg from "../assets/images/admin bkk.jpg";
 
-const router = useRouter()
-const open = ref(false)
+const router = useRouter();
+const open = ref(false);
+const logoutModal = ref(false);
 
 const menu = [
   {
-    title: 'UTAMA',
+    title: "UTAMA",
     items: [
-      { label: 'Dashboard', icon: 'bi-grid', to: '/admin', exact: true },
-      { label: 'Data Alumni', icon: 'bi-people', to: '/admin/alumni' },
+      { label: "Dashboard", icon: "bi-grid", to: "/admin", exact: true },
+      { label: "Data Alumni", icon: "bi-people", to: "/admin/alumni" },
     ],
   },
   {
-    title: 'KEMITRAAN & OPERASIONAL',
+    title: "KEMITRAAN & OPERASIONAL",
     items: [
-      { label: 'Data Perusahaan', icon: 'bi-building', to: '/admin/perusahaan' },
-      { label: 'Lowongan Kerja', icon: 'bi-briefcase', to: '/admin/lowongan' },
-      { label: 'Lamaran', icon: 'bi-file-earmark-text', to: '/admin/lamaran' },
-      { label: 'Jadwal Rekrutmen', icon: 'bi-calendar-event', to: '/admin/jadwal' },
-      { label: 'Laporan Penempatan', icon: 'bi-bar-chart', to: '/admin/laporan' },
+      {
+        label: "Data Perusahaan",
+        icon: "bi-building",
+        to: "/admin/perusahaan",
+      },
+      { label: "Lowongan Kerja", icon: "bi-briefcase", to: "/admin/lowongan" },
+      { label: "Lamaran", icon: "bi-file-earmark-text", to: "/admin/lamaran" },
+      {
+        label: "Laporan Penempatan",
+        icon: "bi-bar-chart",
+        to: "/admin/laporan",
+      },
     ],
   },
   {
-    title: 'PENGATURAN & INFORMASI',
+    title: "PENGATURAN & INFORMASI",
     items: [
-      { label: 'Pengumuman', icon: 'bi-megaphone', to: '/admin/pengumuman' },
-      { label: 'Buat Akun', icon: 'bi-person-plus', to: '/admin/akun' },
+      { label: "Pengumuman", icon: "bi-megaphone", to: "/admin/pengumuman" },
+      { label: "Buat Akun", icon: "bi-person-plus", to: "/admin/akun" },
     ],
   },
-]
+];
 
-// Dashboard hanya menyala di /admin persis.
-// Menu lain tetap menyala di sub-halamannya, mis. /admin/lowongan/tambah.
 const linkProps = (item) =>
   item.exact
-    ? { to: item.to, exactActiveClass: 'is-active' }
-    : { to: item.to, activeClass: 'is-active' }
+    ? { to: item.to, exactActiveClass: "is-active" }
+    : { to: item.to, activeClass: "is-active" };
 
 function keluar() {
-  // nanti hapus token login (API Laravel: POST /api/logout)
-  router.push('/login')
+  logoutModal.value = true;
+}
+
+function konfirmasiKeluar() {
+  logoutModal.value = false;
+  router.push("/login");
 }
 </script>
 
@@ -54,7 +65,7 @@ function keluar() {
     <aside class="side" :class="{ open }">
       <div class="brand">
         <img :src="logoImg" alt="Logo BKK" />
-        <div>
+        <div class="brand__text">
           <strong>Bursa Kerja Khusus</strong>
           <small>SMKN 1 Purwosari</small>
         </div>
@@ -85,7 +96,12 @@ function keluar() {
     <!-- Area konten -->
     <div class="body">
       <header class="topbar">
-        <button type="button" class="burger" aria-label="Menu" @click="open = !open">
+        <button
+          type="button"
+          class="burger"
+          aria-label="Menu"
+          @click="open = !open"
+        >
           <i class="bi bi-list"></i>
         </button>
 
@@ -104,10 +120,48 @@ function keluar() {
           </button>
 
           <div class="profile">
-            <span class="avatar">DR</span>
+            <img :src="avatarImg" alt="Foto Admin" class="avatar" />
             <div class="profile__text">
-              <strong>Davina Revalita</strong>
+              <strong>Davina Rosalia</strong>
               <small>Admin BKK</small>
+            </div>
+          </div>
+
+          <!-- Pop-up Konfirmasi Keluar -->
+          <div
+            v-if="logoutModal"
+            class="modal-overlay"
+            @click.self="logoutModal = false"
+          >
+            <div class="logout-modal">
+              <div class="logout-modal__icon">
+                <i class="bi bi-box-arrow-right"></i>
+              </div>
+
+              <h3>Keluar dari Akun?</h3>
+
+              <p>
+                Apakah kamu yakin ingin keluar dari halaman Admin BKK? Kamu
+                perlu login kembali untuk mengakses dashboard.
+              </p>
+
+              <div class="logout-modal__actions">
+                <button
+                  type="button"
+                  class="btn-batal"
+                  @click="logoutModal = false"
+                >
+                  Batal
+                </button>
+
+                <button
+                  type="button"
+                  class="btn-keluar"
+                  @click="konfirmasiKeluar"
+                >
+                  Ya, Keluar
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -125,7 +179,7 @@ function keluar() {
   display: grid;
   grid-template-columns: 210px 1fr;
   min-height: 100vh;
-  background: #f5f7fb;
+  background: #f6fbff;
   color: #0f172a;
 }
 
@@ -145,14 +199,22 @@ function keluar() {
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 6px 16px;
+  gap: 2px;
+  padding: 0 0 16px;
 }
 
 .brand img {
-  width: 30px;
-  height: 30px;
+  width: 40px;
+  height: 40px;
   object-fit: contain;
+  flex-shrink: 0;
+}
+
+.brand__text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
 }
 
 .brand strong {
@@ -160,11 +222,14 @@ function keluar() {
   font-size: 11px;
   line-height: 1.2;
   color: #0b2a6f;
+  white-space: nowrap;
 }
 
 .brand small {
   font-size: 9px;
+  line-height: 1.2;
   color: #64748b;
+  white-space: nowrap;
 }
 
 .group {
@@ -189,7 +254,9 @@ function keluar() {
   color: #475569;
   padding: 9px 10px;
   border-radius: 8px;
-  transition: background 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .link i {
@@ -313,26 +380,34 @@ function keluar() {
 }
 
 .avatar {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
+  width: 34px;
+  height: 34px;
+  object-fit: cover;
+  object-position: center;
   border-radius: 50%;
-  background: #dbeafe;
-  color: #1d4ed8;
-  font-size: 10px;
-  font-weight: 700;
+  flex-shrink: 0;
+  border: 1px solid #e2e8f0;
+}
+
+.profile__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .profile__text strong {
-  display: block;
   font-size: 10.5px;
   line-height: 1.2;
 }
 
 .profile__text small {
   font-size: 9px;
+  line-height: 1.2;
   color: #64748b;
+}
+
+.content {
+  padding: 22px;
 }
 
 .content {
@@ -372,5 +447,91 @@ function keluar() {
   .profile__text {
     display: none;
   }
+}
+
+/* ---------- Pop-up Konfirmasi Keluar ---------- */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.logout-modal {
+  width: 100%;
+  max-width: 370px;
+  padding: 28px 24px 22px;
+  text-align: center;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 15px 40px rgba(15, 23, 42, 0.16);
+}
+
+.logout-modal__icon {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  margin: 0 auto 16px;
+  border-radius: 50%;
+  background: #eff6ff;
+  color: #2563eb;
+  font-size: 23px;
+}
+
+.logout-modal h3 {
+  margin: 0 0 9px;
+  font-size: 17px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.logout-modal p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #64748b;
+}
+
+.logout-modal__actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.logout-modal__actions button {
+  flex: 1;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.btn-batal {
+  color: #475569;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+}
+
+.btn-batal:hover {
+  background: #f8fafc;
+}
+
+.btn-keluar {
+  color: #fff;
+  background: #2563eb;
+  border: 1px solid #2563eb;
+}
+
+.btn-keluar:hover {
+  background: #1d4ed8;
 }
 </style>

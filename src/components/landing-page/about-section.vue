@@ -1,6 +1,6 @@
 <script setup>
-import aboutImg from '../assets/images/about bkk.png'
-import visiImg from '../assets/images/visi-misi bkk.png'
+import aboutImg from '../../assets/images/about bkk.png'
+import visiImg from '../../assets/images/visi-misi bkk.png'
 
 const misi = [
   'Meningkatkan keterampilan teknis dan nonteknis siswa melalui pelatihan dan pembinaan karier.',

@@ -1,5 +1,5 @@
 <script setup>
-import ctaImg from '../assets/images/cta bkk.png'
+import ctaImg from '../../assets/images/cta bkk.png'
 </script>
 
 <template>
