@@ -523,7 +523,6 @@ function confirmLogout() {
 <style>
 /* ==========================================
    NOTIFICATION BELL
-========================================== */
 
 .notification-wrapper {
   position: relative;
@@ -579,7 +578,6 @@ function confirmLogout() {
 
 /* ==========================================
    NOTIFICATION PANEL
-========================================== */
 
 .notification-panel {
   position: absolute;
@@ -784,7 +782,6 @@ function confirmLogout() {
 
 /* ==========================================
    PROFILE BUTTON
-========================================== */
 
 .profile-clickable {
   border: none;
@@ -808,7 +805,6 @@ function confirmLogout() {
 
 /* ==========================================
    LOGOUT CONFIRMATION MODAL
-========================================== */
 
 .logout-overlay {
   position: fixed;
@@ -925,7 +921,6 @@ function confirmLogout() {
 
 /* ==========================================
    GLOBAL SEARCH
-========================================== */
 
 .search-container {
   position: relative;
@@ -1013,3 +1008,10 @@ function confirmLogout() {
   text-align: center;
 }
 </style>
+<script setup>
+import { RouterView } from 'vue-router'
+</script>
+
+<template>
+  <RouterView />
+</template>
