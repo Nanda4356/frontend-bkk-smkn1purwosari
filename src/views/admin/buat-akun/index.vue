@@ -1,165 +1,120 @@
 <script setup>
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
+import Api from '../../../api'
 import CreateAkun from './create.vue'
 import EditAkun from './edit.vue'
+import { useToast } from '@/composables/useToast'
 
-const STORAGE_KEY = 'bkk-akun-v2'
+const ENDPOINT = '/admin/user'
+// Sementara. Ganti dengan id user yang login setelah fitur login jadi.
 const AKUN_LOGIN_ID = 1
 
 const roleList = ['Admin', 'Perusahaan']
 const statusList = ['Aktif', 'Nonaktif']
 
 const roleMeta = {
-  Admin: {
-    cls: 'admin',
-    icon: 'bi-shield-check',
-    akses: 'Dashboard Admin (mengelola sistem BKK)',
-  },
-  Perusahaan: {
-    cls: 'pt',
-    icon: 'bi-building',
-    akses: 'Dashboard Perusahaan',
-  },
+  Admin: { cls: 'admin', icon: 'bi-shield-check', akses: 'Dashboard Admin (mengelola sistem BKK)' },
+  Perusahaan: { cls: 'pt', icon: 'bi-building', akses: 'Dashboard Perusahaan' },
 }
 
-const seed = [
-  {
-    id: 1,
-    nama: 'Davina Rosalia',
-    email: 'davina.rosalia@smkn1purwosari.sch.id',
-    role: 'Admin',
-    perusahaanId: null,
-    tanggal: '2026-01-10',
-    status: 'Aktif',
-  },
-  {
-    id: 2,
-    nama: 'PT Maju Jaya',
-    email: 'hrd@majujaya.co.id',
-    role: 'Perusahaan',
-    perusahaanId: 1,
-    perusahaanNama: 'PT Maju Jaya',
-    tanggal: '2026-11-12',
-    status: 'Aktif',
-  },
-  {
-    id: 3,
-    nama: 'PT Astra Honda Motor',
-    email: 'recruitment@astrahondamotor.co.id',
-    role: 'Perusahaan',
-    perusahaanId: 4,
-    perusahaanNama: 'PT Astra Honda Motor',
-    tanggal: '2026-11-18',
-    status: 'Aktif',
-  },
-]
+/* ---------- pemetaan database <-> tampilan ---------- */
+const ROLE_KE_LABEL = { admin: 'Admin', perusahaan: 'Perusahaan', alumni: 'Alumni' }
+const LABEL_KE_ROLE = { Admin: 'admin', Perusahaan: 'perusahaan' }
+const STATUS_KE_LABEL = { aktif: 'Aktif', nonaktif: 'Nonaktif' }
 
-function load() {
+/* ---------- toast (global) ---------- */
+const toast = useToast()
+
+function pesanError(error) {
+  const data = error.response?.data
+  return data?.errors ? Object.values(data.errors)[0][0] : data?.message || 'Terjadi kesalahan.'
+}
+const showToast = (pesan) => toast.success('Berhasil', pesan)
+const showError = (error) => toast.error('Gagal', pesanError(error))
+
+/* ---------- data dari server ---------- */
+const list = ref([])
+const daftarPerusahaan = ref([])
+const saving = ref(false)
+
+const dariApi = (u) => ({
+  id: u.id,
+  nama: u.name,
+  email: u.email,
+  role: ROLE_KE_LABEL[u.role] ?? u.role,
+  perusahaanId: u.perusahaan?.id ?? null,
+  perusahaanNama: u.perusahaan?.nama ?? '',
+  tanggal: String(u.created_at ?? '').slice(0, 10),
+  status: STATUS_KE_LABEL[u.status] ?? 'Aktif',
+})
+
+const keApi = (data) => ({
+  name: data.nama,
+  email: data.email,
+  role: LABEL_KE_ROLE[data.role] ?? 'perusahaan',
+  perusahaan_id: data.role === 'Perusahaan' ? data.perusahaanId : null,
+  password: data.password || undefined,
+})
+
+async function fetchDataUser() {
   try {
-    const r = localStorage.getItem(STORAGE_KEY)
-    if (r) return JSON.parse(r)
-  } catch (e) {}
-  return JSON.parse(JSON.stringify(seed))
-}
-
-const list = ref(load())
-
-watch(
-  list,
-  (v) => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(v))
-    } catch (e) {}
-  },
-  { deep: true },
-)
-
-/* Data perusahaan */
-const PERUSAHAAN_KEY = 'bkk-perusahaan-v3'
-
-const perusahaanAwal = [
-  { id: 1, nama: 'PT Maju Jaya' },
-  { id: 4, nama: 'PT Astra Honda Motor' },
-]
-
-function bacaPerusahaan() {
-  try {
-    const r = localStorage.getItem(PERUSAHAAN_KEY)
-    if (r) return JSON.parse(r).map((p) => ({ id: p.id, nama: p.nama }))
-  } catch (e) {}
-  return perusahaanAwal
-}
-
-const daftarPerusahaan = ref(bacaPerusahaan())
-
-function sinkron(e) {
-  if (e.key === PERUSAHAAN_KEY) {
-    daftarPerusahaan.value = bacaPerusahaan()
+    const response = await Api.get(ENDPOINT)
+    const data = response.data.data || response.data
+    list.value = data.map(dariApi)
+  } catch (error) {
+    console.error('Error fetching user:', error)
+    showError(error)
   }
 }
 
-onMounted(() => window.addEventListener('storage', sinkron))
-onUnmounted(() => window.removeEventListener('storage', sinkron))
+async function fetchPerusahaan() {
+  try {
+    const response = await Api.get('/admin/perusahaan')
+    const data = response.data.data || response.data
+    daftarPerusahaan.value = data.map((p) => ({ id: p.id, nama: p.nama }))
+  } catch (error) {
+    showError(error)
+  }
+}
 
-const cariPerusahaan = (id) =>
-  daftarPerusahaan.value.find((p) => p.id === id)
+onMounted(() => {
+  fetchDataUser()
+  fetchPerusahaan()
+})
+
+const cariPerusahaan = (id) => daftarPerusahaan.value.find((p) => p.id === id)
 
 function keterangan(a) {
   if (a.role === 'Admin') return 'Administrator BKK'
-  return cariPerusahaan(a.perusahaanId)?.nama || 'Perusahaan tidak ditemukan'
+  return a.perusahaanNama || cariPerusahaan(a.perusahaanId)?.nama || 'Perusahaan tidak ditemukan'
 }
 
-/* Tanggal dan format */
-const BULAN_S = [
-  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
-]
-
-const BULAN_L = [
-  'Januari', 'Februari', 'Maret', 'April',
-  'Mei', 'Juni', 'Juli', 'Agustus',
-  'September', 'Oktober', 'November', 'Desember',
-]
+/* ---------- tanggal dan format ---------- */
+const BULAN_S = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
+const BULAN_L = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 
 function tglPendek(iso) {
+  if (!iso) return '-'
   const [y, m, d] = iso.split('-')
   return `${Number(d)} ${BULAN_S[Number(m) - 1]} ${y}`
 }
-
 function tglPanjang(iso) {
+  if (!iso) return '-'
   const [y, m, d] = iso.split('-')
   return `${Number(d)} ${BULAN_L[Number(m) - 1]} ${y}`
 }
-
-function today() {
-  const d = new Date()
-  const p = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
-}
-
 function inisial(nama) {
-  return nama
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((k) => k[0])
-    .join('')
-    .toUpperCase()
+  return nama.trim().split(/\s+/).slice(0, 2).map((k) => k[0]).join('').toUpperCase()
 }
-
 const fmt = (n) => new Intl.NumberFormat('id-ID').format(n)
 
 function buatPassword() {
   const huruf = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'
-  return Array.from(
-    { length: 10 },
-    () => huruf[Math.floor(Math.random() * huruf.length)],
-  ).join('')
+  return Array.from({ length: 10 }, () => huruf[Math.floor(Math.random() * huruf.length)]).join('')
 }
 
-/* Statistik */
-const hitung = (kunci, nilai) =>
-  list.value.filter((a) => a[kunci] === nilai).length
+/* ---------- statistik ---------- */
+const hitung = (kunci, nilai) => list.value.filter((a) => a[kunci] === nilai).length
 
 const totalAkun = computed(() => list.value.length)
 const akunAdmin = computed(() => hitung('role', 'Admin'))
@@ -167,41 +122,13 @@ const akunPerusahaan = computed(() => hitung('role', 'Perusahaan'))
 const akunAktif = computed(() => hitung('status', 'Aktif'))
 
 const stats = computed(() => [
-  {
-    no: '01',
-    icon: 'bi-people',
-    tone: 'blue',
-    value: totalAkun.value,
-    label: 'Total Akun',
-    foot: 'Seluruh akun terdaftar dalam sistem',
-  },
-  {
-    no: '02',
-    icon: 'bi-shield-check',
-    tone: 'indigo',
-    value: akunAdmin.value,
-    label: 'Akun Admin',
-    foot: 'Pengelola penuh portal BKK',
-  },
-  {
-    no: '03',
-    icon: 'bi-buildings',
-    tone: 'sky',
-    value: akunPerusahaan.value,
-    label: 'Akun Perusahaan',
-    foot: 'Terhubung dengan data perusahaan',
-  },
-  {
-    no: '04',
-    icon: 'bi-person-check',
-    tone: 'amber',
-    value: akunAktif.value,
-    label: 'Akun Aktif',
-    foot: 'Dapat digunakan untuk login',
-  },
+  { no: '01', icon: 'bi-people', tone: 'blue', value: totalAkun.value, label: 'Total Akun', foot: 'Seluruh akun terdaftar dalam sistem' },
+  { no: '02', icon: 'bi-shield-check', tone: 'indigo', value: akunAdmin.value, label: 'Akun Admin', foot: 'Pengelola penuh portal BKK' },
+  { no: '03', icon: 'bi-buildings', tone: 'sky', value: akunPerusahaan.value, label: 'Akun Perusahaan', foot: 'Terhubung dengan data perusahaan' },
+  { no: '04', icon: 'bi-person-check', tone: 'amber', value: akunAktif.value, label: 'Akun Aktif', foot: 'Dapat digunakan untuk login' },
 ])
 
-/* Pencarian, filter, dan pagination */
+/* ---------- cari, filter, urutan, paging ---------- */
 const q = ref('')
 const fRole = ref('')
 const fStatus = ref('')
@@ -216,25 +143,12 @@ const urutOptions = [
 
 const tersaring = computed(() => {
   const k = q.value.trim().toLowerCase()
-
   const hasil = list.value.filter((a) => {
-    const cocok =
-      !k ||
-      a.nama.toLowerCase().includes(k) ||
-      a.email.toLowerCase().includes(k)
-
-    return (
-      cocok &&
-      (!fRole.value || a.role === fRole.value) &&
-      (!fStatus.value || a.status === fStatus.value)
-    )
+    const cocok = !k || a.nama.toLowerCase().includes(k) || a.email.toLowerCase().includes(k)
+    return cocok && (!fRole.value || a.role === fRole.value) && (!fStatus.value || a.status === fStatus.value)
   })
-
   return hasil.sort((a, b) => {
-    if (urutan.value === 'nama') {
-      return a.nama.localeCompare(b.nama)
-    }
-
+    if (urutan.value === 'nama') return a.nama.localeCompare(b.nama)
     const d = a.tanggal.localeCompare(b.tanggal)
     return urutan.value === 'terlama' ? d : -d
   })
@@ -242,105 +156,70 @@ const tersaring = computed(() => {
 
 const perPage = 5
 const page = ref(1)
-
-const pages = computed(() =>
-  Math.max(1, Math.ceil(tersaring.value.length / perPage)),
-)
-
-const rows = computed(() =>
-  tersaring.value.slice(
-    (page.value - 1) * perPage,
-    page.value * perPage,
-  ),
-)
-
+const pages = computed(() => Math.max(1, Math.ceil(tersaring.value.length / perPage)))
+const rows = computed(() => tersaring.value.slice((page.value - 1) * perPage, page.value * perPage))
 const nomorAwal = computed(() => (page.value - 1) * perPage)
-const dari = computed(() =>
-  tersaring.value.length ? nomorAwal.value + 1 : 0,
-)
+const dari = computed(() => (tersaring.value.length ? nomorAwal.value + 1 : 0))
 const sampai = computed(() => nomorAwal.value + rows.value.length)
 
-watch([q, fRole, fStatus, urutan], () => {
-  page.value = 1
-})
-
-watch(pages, (n) => {
-  if (page.value > n) page.value = n
-})
+watch([q, fRole, fStatus, urutan], () => (page.value = 1))
+watch(pages, (n) => { if (page.value > n) page.value = n })
 
 function pilihUrutan(v) {
   urutan.value = v
   urutOpen.value = false
 }
 
-/* Notifikasi */
-const toast = ref('')
-let toastTimer
-
-function showToast(t) {
-  toast.value = t
-  clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => {
-    toast.value = ''
-  }, 2800)
-}
-
-/* Modal */
+/* ---------- modal ---------- */
 const modal = ref(null)
 const detailId = ref(null)
-const detail = computed(() =>
-  list.value.find((a) => a.id === detailId.value),
-)
-
+const detail = computed(() => list.value.find((a) => a.id === detailId.value))
 const target = ref(null)
 const dataUbah = ref(null)
 const infoLogin = ref(null)
 
-function bukaDetail(a) {
-  detailId.value = a.id
-  modal.value = 'detail'
-}
-
-function bukaTambah() {
-  modal.value = 'tambah'
-}
-
-function bukaUbah(a) {
-  dataUbah.value = a
-  modal.value = 'ubah'
-}
-
+function bukaDetail(a) { detailId.value = a.id; modal.value = 'detail' }
+function bukaTambah() { modal.value = 'tambah' }
+function bukaUbah(a) { dataUbah.value = a; modal.value = 'ubah' }
 function bukaHapus(a) {
   if (a.id === AKUN_LOGIN_ID) {
-    showToast('Akun yang sedang digunakan login tidak dapat dihapus.')
+    toast.warning
+      ? toast.warning('Tidak bisa dihapus', 'Akun yang sedang digunakan login tidak dapat dihapus.')
+      : toast.error('Gagal', 'Akun yang sedang digunakan login tidak dapat dihapus.')
     return
   }
-
   target.value = a
   modal.value = 'hapus'
 }
-
 function tutup() {
   modal.value = null
   infoLogin.value = null
 }
 
-/* Menyimpan akun */
-const lengkapi = (data) => ({
-  ...data,
-  perusahaanNama:
-    cariPerusahaan(data.perusahaanId)?.nama || '',
-})
+/* ---------- simpan, ubah, status, hapus (ke API) ---------- */
+async function jalankan(aksi, pesanSukses) {
+  if (saving.value) return false
+  saving.value = true
+  try {
+    await aksi()
+    if (pesanSukses) showToast(pesanSukses)
+    await fetchDataUser()
+    return true
+  } catch (error) {
+    showError(error)
+    return false
+  } finally {
+    saving.value = false
+  }
+}
 
-function simpanTambah(data) {
+async function simpanTambah(data) {
   const { password, ...akun } = data
-
-  list.value.push({
-    ...lengkapi(akun),
-    id: Date.now(),
-    tanggal: today(),
-    status: 'Aktif',
-  })
+  const ok = await jalankan(
+    () => Api.post(ENDPOINT, keApi({ ...akun, password })),
+    'Akun berhasil dibuat.'
+  )
+  if (!ok) return
 
   q.value = ''
   fRole.value = ''
@@ -348,77 +227,52 @@ function simpanTambah(data) {
   urutan.value = 'terbaru'
   page.value = 1
 
-  infoLogin.value = {
-    nama: akun.nama,
-    email: akun.email,
-    role: akun.role,
-    password,
-  }
-
+  infoLogin.value = { nama: akun.nama, email: akun.email, role: akun.role, password }
   modal.value = 'info'
 }
 
-function simpanUbah(data) {
-  const i = list.value.findIndex((a) => a.id === data.id)
-
-  if (i !== -1) {
-    list.value[i] = lengkapi(data)
-  }
-
-  showToast('Perubahan akun berhasil disimpan.')
-  tutup()
+async function simpanUbah(data) {
+  const ok = await jalankan(
+    () => Api.put(`${ENDPOINT}/${data.id}`, keApi(data)),
+    'Perubahan akun berhasil disimpan.'
+  )
+  if (ok) tutup()
 }
 
-/* Status akun */
-function ubahStatus(a) {
+async function ubahStatus(a) {
   if (a.id === AKUN_LOGIN_ID) {
-    showToast('Akun yang sedang login tidak dapat dinonaktifkan.')
+    toast.error('Gagal', 'Akun yang sedang login tidak dapat dinonaktifkan.')
     return
   }
-
-  const i = list.value.findIndex((x) => x.id === a.id)
-
-  if (i === -1) return
-
-  list.value[i].status =
-    a.status === 'Aktif' ? 'Nonaktif' : 'Aktif'
-
-  showToast(
-    `Akun ${a.nama} ${
-      list.value[i].status === 'Aktif'
-        ? 'diaktifkan'
-        : 'dinonaktifkan'
-    }.`,
+  const baru = a.status === 'Aktif' ? 'nonaktif' : 'aktif'
+  await jalankan(
+    () => Api.patch(`${ENDPOINT}/${a.id}/status`, { status: baru }),
+    `Akun ${a.nama} ${baru === 'aktif' ? 'diaktifkan' : 'dinonaktifkan'}.`
   )
 }
 
-/* Hapus akun */
-function hapus() {
+async function hapus() {
   if (!target.value) return
-
-  list.value = list.value.filter(
-    (a) => a.id !== target.value.id,
-  )
-  target.value = null
-  tutup()
+  const ok = await jalankan(() => Api.delete(`${ENDPOINT}/${target.value.id}`), 'Akun berhasil dihapus.')
+  if (ok) {
+    target.value = null
+    tutup()
+  }
 }
 
-/* Salin informasi */
+/* ---------- salin informasi ---------- */
 async function salin(teks, pesan = 'Berhasil disalin.') {
   try {
     await navigator.clipboard.writeText(teks)
     showToast(pesan)
   } catch (e) {
-    showToast('Gagal menyalin. Silakan salin secara manual.')
+    toast.error('Gagal', 'Gagal menyalin. Silakan salin secara manual.')
   }
 }
 
-/* Salin seluruh informasi login */
 function salinInfoLogin() {
   const i = infoLogin.value
-
   if (!i) return
-
   const teks = `INFORMASI LOGIN AKUN BKK
 SMKN 1 PURWOSARI
 
@@ -429,7 +283,6 @@ Password Awal: ${i.password}
 
 Silakan login melalui website BKK SMKN 1 Purwosari.
 Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
-
   salin(teks, 'Informasi login berhasil disalin.')
 }
 </script>
@@ -491,44 +344,28 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
       <div class="toolbar">
         <label class="search">
           <i class="bi bi-search"></i>
-          <input
-            v-model="q"
-            type="text"
-            placeholder="Cari nama atau email pengguna..."
-          />
+          <input v-model="q" type="text" placeholder="Cari nama atau email pengguna..." />
         </label>
 
         <select v-model="fRole" class="sel" aria-label="Role">
           <option value="">Semua Role</option>
-          <option v-for="r in roleList" :key="r" :value="r">
-            {{ r }}
-          </option>
+          <option v-for="r in roleList" :key="r" :value="r">{{ r }}</option>
         </select>
 
         <select v-model="fStatus" class="sel" aria-label="Status">
           <option value="">Semua Status</option>
-          <option v-for="s in statusList" :key="s" :value="s">
-            {{ s }}
-          </option>
+          <option v-for="s in statusList" :key="s" :value="s">{{ s }}</option>
         </select>
 
         <div class="urut" @click.stop>
-          <button
-            class="btn btn--ghost"
-            @click="urutOpen = !urutOpen"
-          >
+          <button class="btn btn--ghost" @click="urutOpen = !urutOpen">
             <i class="bi bi-sliders"></i>
             Urutkan
           </button>
 
           <ul v-if="urutOpen" class="menu">
             <li class="menu__title">Urutkan</li>
-            <li
-              v-for="o in urutOptions"
-              :key="o.v"
-              :class="{ on: urutan === o.v }"
-              @click="pilihUrutan(o.v)"
-            >
+            <li v-for="o in urutOptions" :key="o.v" :class="{ on: urutan === o.v }" @click="pilihUrutan(o.v)">
               {{ o.t }}
             </li>
           </ul>
@@ -565,7 +402,7 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
 
               <td>
                 <div class="user">
-                  <span class="avatar" :class="roleMeta[a.role].cls">
+                  <span class="avatar" :class="roleMeta[a.role]?.cls">
                     {{ inisial(a.nama) }}
                   </span>
 
@@ -579,8 +416,8 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
               <td class="email" :title="a.email">{{ a.email }}</td>
 
               <td>
-                <span class="role" :class="roleMeta[a.role].cls">
-                  <i class="bi" :class="roleMeta[a.role].icon"></i>
+                <span class="role" :class="roleMeta[a.role]?.cls">
+                  <i class="bi" :class="roleMeta[a.role]?.icon"></i>
                   {{ a.role }}
                 </span>
               </td>
@@ -588,37 +425,22 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
               <td class="nowrap">{{ tglPendek(a.tanggal) }}</td>
 
               <td>
-                <span
-                  class="status"
-                  :class="a.status === 'Aktif' ? 'on' : 'off'"
-                >
+                <span class="status" :class="a.status === 'Aktif' ? 'on' : 'off'">
                   <i></i>{{ a.status }}
                 </span>
               </td>
 
               <td class="c">
                 <div class="aksi">
-                  <button
-                    class="ic ic--view"
-                    title="Detail"
-                    @click="bukaDetail(a)"
-                  >
+                  <button class="ic ic--view" title="Detail" @click="bukaDetail(a)">
                     <i class="bi bi-eye"></i>
                   </button>
 
-                  <button
-                    class="ic ic--edit"
-                    title="Edit"
-                    @click="bukaUbah(a)"
-                  >
+                  <button class="ic ic--edit" title="Edit" @click="bukaUbah(a)">
                     <i class="bi bi-pencil"></i>
                   </button>
 
-                  <button
-                    class="ic ic--del"
-                    title="Hapus"
-                    @click="bukaHapus(a)"
-                  >
+                  <button class="ic ic--del" title="Hapus" @click="bukaHapus(a)">
                     <i class="bi bi-trash"></i>
                   </button>
                 </div>
@@ -626,9 +448,7 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
             </tr>
 
             <tr v-if="!rows.length">
-              <td colspan="7" class="empty">
-                Akun pengguna tidak ditemukan.
-              </td>
+              <td colspan="7" class="empty">Akun pengguna tidak ditemukan.</td>
             </tr>
           </tbody>
         </table>
@@ -641,29 +461,15 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
         </small>
 
         <div class="pager">
-          <button
-            class="pg"
-            :disabled="page === 1"
-            @click="page--"
-          >
+          <button class="pg" :disabled="page === 1" @click="page--">
             <i class="bi bi-chevron-left"></i>
           </button>
 
-          <button
-            v-for="n in pages"
-            :key="n"
-            class="pg"
-            :class="{ on: n === page }"
-            @click="page = n"
-          >
+          <button v-for="n in pages" :key="n" class="pg" :class="{ on: n === page }" @click="page = n">
             {{ n }}
           </button>
 
-          <button
-            class="pg"
-            :disabled="page === pages"
-            @click="page++"
-          >
+          <button class="pg" :disabled="page === pages" @click="page++">
             <i class="bi bi-chevron-right"></i>
           </button>
         </div>
@@ -671,11 +477,7 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
     </section>
 
     <!-- Modal Detail -->
-    <div
-      v-if="modal === 'detail' && detail"
-      class="overlay"
-      @click.self="tutup"
-    >
+    <div v-if="modal === 'detail' && detail" class="overlay" @click.self="tutup">
       <div class="modal">
         <header class="m-head">
           <div>
@@ -683,7 +485,7 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
             <p>Informasi akun dan hak akses</p>
           </div>
 
-          <button class="m-close" @click="tutup">
+          <button class="m-close" aria-label="Tutup" @click="tutup">
             <i class="bi bi-x-lg"></i>
           </button>
         </header>
@@ -691,20 +493,14 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
         <div class="m-body">
           <div class="title-row">
             <div class="user user--lg">
-              <span
-                class="avatar avatar--lg"
-                :class="roleMeta[detail.role].cls"
-              >
+              <span class="avatar avatar--lg" :class="roleMeta[detail.role]?.cls">
                 {{ inisial(detail.nama) }}
               </span>
 
               <h2 class="m-title">{{ detail.nama }}</h2>
             </div>
 
-            <span
-              class="status"
-              :class="detail.status === 'Aktif' ? 'on' : 'off'"
-            >
+            <span class="status" :class="detail.status === 'Aktif' ? 'on' : 'off'">
               <i></i>{{ detail.status }}
             </span>
           </div>
@@ -731,29 +527,17 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
               </div>
               <div>
                 <dt>Hak Akses</dt>
-                <dd>{{ roleMeta[detail.role].akses }}</dd>
+                <dd>{{ roleMeta[detail.role]?.akses }}</dd>
               </div>
             </dl>
           </section>
         </div>
 
         <footer class="m-foot">
-          <button class="btn btn--ghost" @click="tutup">
-            Tutup
-          </button>
+          <button class="btn btn--ghost" @click="tutup">Tutup</button>
 
-          <button
-            class="btn btn--ghost"
-            @click="ubahStatus(detail)"
-          >
-            <i
-              class="bi"
-              :class="
-                detail.status === 'Aktif'
-                  ? 'bi-slash-circle'
-                  : 'bi-check-circle'
-              "
-            ></i>
+          <button class="btn btn--ghost" :disabled="saving" @click="ubahStatus(detail)">
+            <i class="bi" :class="detail.status === 'Aktif' ? 'bi-slash-circle' : 'bi-check-circle'"></i>
             {{ detail.status === 'Aktif' ? 'Nonaktifkan' : 'Aktifkan' }}
           </button>
         </footer>
@@ -761,38 +545,17 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
     </div>
 
     <!-- Modal Tambah -->
-    <CreateAkun
-      v-if="modal === 'tambah'"
-      :daftar-akun="list"
-      :daftar-perusahaan="daftarPerusahaan"
-      :daftar-role="roleList"
-      :role-meta="roleMeta"
-      :buat-password="buatPassword"
-      @simpan="simpanTambah"
-      @salin="salin"
-      @batal="tutup"
-    />
+    <CreateAkun v-if="modal === 'tambah'" :daftar-akun="list" :daftar-perusahaan="daftarPerusahaan"
+      :daftar-role="roleList" :role-meta="roleMeta" :buat-password="buatPassword" :saving="saving"
+      @simpan="simpanTambah" @salin="salin" @batal="tutup" />
 
     <!-- Modal Edit -->
-    <EditAkun
-      v-if="modal === 'ubah'"
-      :data-akun="dataUbah"
-      :daftar-akun="list"
-      :daftar-perusahaan="daftarPerusahaan"
-      :daftar-role="roleList"
-      :daftar-status="statusList"
-      :role-meta="roleMeta"
-      :akun-login-id="AKUN_LOGIN_ID"
-      @simpan="simpanUbah"
-      @batal="tutup"
-    />
+    <EditAkun v-if="modal === 'ubah' && dataUbah" :data-akun="dataUbah" :daftar-akun="list"
+      :daftar-perusahaan="daftarPerusahaan" :daftar-role="roleList" :daftar-status="statusList" :role-meta="roleMeta"
+      :akun-login-id="AKUN_LOGIN_ID" :saving="saving" @simpan="simpanUbah" @batal="tutup" />
 
     <!-- Modal Informasi Login -->
-    <div
-      v-if="modal === 'info' && infoLogin"
-      class="overlay"
-      @click.self="tutup"
-    >
+    <div v-if="modal === 'info' && infoLogin" class="overlay" @click.self="tutup">
       <div class="modal modal--sm">
         <div class="m-body m-body--pad">
           <span class="big-icon">
@@ -824,11 +587,8 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
 
           <div class="pw-show">
             <code>{{ infoLogin.password }}</code>
-            <button
-              type="button"
-              title="Salin kata sandi"
-              @click="salin(infoLogin.password, 'Kata sandi berhasil disalin.')"
-            >
+            <button type="button" title="Salin kata sandi"
+              @click="salin(infoLogin.password, 'Kata sandi berhasil disalin.')">
               <i class="bi bi-clipboard"></i>
             </button>
           </div>
@@ -839,20 +599,12 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
         </div>
 
         <footer class="m-foot m-foot--login">
-          <button
-            type="button"
-            class="btn btn--copy"
-            @click="salinInfoLogin"
-          >
+          <button type="button" class="btn btn--copy" @click="salinInfoLogin">
             <i class="bi bi-clipboard-check"></i>
             Salin Info Login
           </button>
 
-          <button
-            type="button"
-            class="btn btn--primary"
-            @click="tutup"
-          >
+          <button type="button" class="btn btn--primary" @click="tutup">
             Selesai
           </button>
         </footer>
@@ -860,38 +612,47 @@ Setelah berhasil login, silakan ganti password untuk menjaga keamanan akun.`
     </div>
 
     <!-- Modal Hapus -->
-    <div
-      v-if="modal === 'hapus'"
-      class="overlay"
-      @click.self="tutup"
-    >
+    <div v-if="modal === 'hapus' && target" class="overlay" @click.self="tutup">
       <div class="modal modal--sm">
         <div class="m-body m-body--pad">
           <h3 class="plain">Hapus Akun?</h3>
 
           <p class="confirm">
-            Akun <b>{{ target?.nama }}</b>
-            ({{ target?.email }}) akan dihapus dan tidak bisa dikembalikan.
+            Akun <b>{{ target.nama }}</b>
+            ({{ target.email }}) akan dihapus dan tidak bisa dikembalikan.
           </p>
         </div>
 
         <footer class="m-foot">
-          <button class="btn btn--ghost" @click="tutup">
-            Batal
-          </button>
-
-          <button class="btn btn--danger" @click="hapus">
-            Hapus
-          </button>
+          <button class="btn btn--ghost" @click="tutup">Batal</button>
+          <button class="btn btn--danger" :disabled="saving" @click="hapus">Hapus</button>
         </footer>
       </div>
     </div>
-
-    <div v-if="toast" class="toast">{{ toast }}</div>
   </div>
 </template>
 
 <style scoped>
+.btn--success {
+  background: #16a34a;
+  color: #fff;
+}
+
+.btn--success:hover {
+  background: #15803d;
+}
+
+.btn--danger-soft {
+  background: #fff;
+  border-color: #fecaca;
+  color: #ef4444;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .page {
   display: flex;
   flex-direction: column;
@@ -1640,7 +1401,7 @@ tbody tr:hover {
   text-align: center;
 }
 
-.m-body > * {
+.m-body>* {
   flex-shrink: 0;
 }
 
@@ -1716,7 +1477,7 @@ tbody tr:hover {
   border-radius: 10px;
 }
 
-.data > div {
+.data>div {
   display: grid;
   grid-template-columns: 110px minmax(0, 1fr);
   align-items: center;
@@ -1724,7 +1485,7 @@ tbody tr:hover {
   padding: 10px 12px;
 }
 
-.data > div + div {
+.data>div+div {
   border-top: 1px solid #eef2f8;
 }
 

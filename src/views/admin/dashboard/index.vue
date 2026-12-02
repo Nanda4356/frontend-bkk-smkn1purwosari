@@ -1,81 +1,74 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 
-/* ============ SUMBER DATA ============ */
-// Kunci penyimpanan harus sama dengan yang dipakai di tiap halaman admin.
-const KEY = {
-  alumni: 'bkk-alumni-v3',
-  perusahaan: 'bkk-perusahaan-v3',
-  lowongan: 'bkk-lowongan-v1',
-  lamaran: 'bkk-lamaran-v2',
-  pengumuman: 'bkk-pengumuman-v1',
-  akun: 'bkk-akun-v2',
+/* ============ SUMBER DATA (API) ============ */
+// GET /api/admin/dashboard         -> statistik, keterserapan, pengumuman, aktivitas
+// GET /api/admin/dashboard/lamaran -> tabel lamaran terbaru (paginasi dari server)
+const API = import.meta.env.VITE_API_URL ?? '/api'
+
+const loading = ref(true)
+const error = ref('')
+
+const dash = ref({
+  statistik: {
+    alumni: 0,
+    alumniTahunIni: 0,
+    perusahaan: 0,
+    mitraBulanIni: 0,
+    lowonganAktif: 0,
+    lowonganMenunggu: 0,
+    lamaran: 0,
+    lamaranBelumSelesai: 0,
+  },
+  keterserapan: [],
+  pengumuman: [],
+  aktivitas: [],
+})
+
+const lamaranRaw = ref([])
+const total = ref(0)
+const page = ref(1)
+const perPage = 4
+
+async function getJson(url) {
+  const res = await fetch(url, {
+    headers: {
+      Accept: 'application/json',
+      // Authorization: `Bearer ${token}`,   // aktifkan jika memakai Sanctum token
+    },
+    // credentials: 'include',                // aktifkan jika memakai Sanctum cookie
+  })
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return res.json()
 }
 
-// Dipakai jika halaman terkait belum pernah menyimpan data.
-// Isinya ringkasan dari data awal tiap halaman.
-const AWAL = {
-  alumni: [
-    { nisn: '0061234501', tahun: 2026 },
-    { nisn: '0064920183', tahun: 2025 },
-  ],
-  perusahaan: [
-    { nama: 'PT Maju Jaya', terdaftar: '2026-11-12' },
-    { nama: 'PT Astra Honda Motor', terdaftar: '2026-11-20' },
-  ],
-  lowongan: [
-    { id: 1, posisi: 'Web Developer', perusahaan: 'PT Maju Jaya', status: 'Aktif', penutupan: '2026-11-30', ditambahkan: '2026-11-12' },
-    { id: 2, posisi: 'UI/UX Designer', perusahaan: 'CV Teknologi Mandiri', status: 'Aktif', penutupan: '2026-11-29', ditambahkan: '2026-11-14' },
-    { id: 3, posisi: 'Staff Administrasi', perusahaan: 'PT Industri Sejahtera', status: 'Ditutup', penutupan: '2026-11-10', ditambahkan: '2026-10-03' },
-    { id: 4, posisi: 'Operator Produksi', perusahaan: 'PT Astra Honda Motor', status: 'Aktif', penutupan: '2026-12-20', ditambahkan: '2026-11-18' },
-    { id: 5, posisi: 'Teknisi Jaringan', perusahaan: 'CV Barkah Mandiri', status: 'Menunggu', penutupan: '2026-12-04', ditambahkan: '2026-11-10' },
-  ],
-  lamaran: [
-    { id: 1, nama: 'Andi Saputra', jurusan: 'RPL', lowongan: 'Web Developer', perusahaan: 'PT Maju Jaya', tanggal: '2026-11-20', status: 'Menunggu Diproses' },
-    { id: 2, nama: 'Siti Amelia', jurusan: 'Multimedia', lowongan: 'UI/UX Designer', perusahaan: 'CV Teknologi Mandiri', tanggal: '2026-11-21', status: 'Wawancara' },
-    { id: 3, nama: 'Budi Santoso', jurusan: 'Akuntansi', lowongan: 'Staff Administrasi', perusahaan: 'PT Industri Sejahtera', tanggal: '2026-11-22', status: 'Diterima' },
-    { id: 4, nama: 'Rina Aprilia', jurusan: 'RPL', lowongan: 'Web Developer', perusahaan: 'PT Maju Jaya', tanggal: '2026-11-23', status: 'Diproses' },
-    { id: 5, nama: 'Dimas Wahyu Pratama', jurusan: 'TKJ', lowongan: 'Network Administrator', perusahaan: 'CV Berkah Mandiri', tanggal: '2026-11-24', status: 'Ditolak' },
-  ],
-  pengumuman: [
-    { id: 1, judul: 'Jadwal Job Fair SMKN 1 Purwosari 2026', isi: 'Pelaksanaan bursa kerja akbar di aula utama SMKN 1 Purwosari akan digelar pada 12 Desember 2026 pukul 08.00 WIB.', sasaran: 'Semua Pengguna', tanggal: '2026-11-24', status: 'Dipublikasikan' },
-    { id: 2, judul: 'Verifikasi Berkas Lamaran PT Astra Honda Motor', isi: 'Daftar kandidat yang lolos tahap seleksi berkas administrasi PT Astra Honda Motor telah diumumkan.', sasaran: 'Alumni', tanggal: '2026-11-22', status: 'Dipublikasikan' },
-    { id: 3, judul: 'Panduan Pengisian Kuota Magang & Rekrutmen Mitra DUDI', isi: 'Petunjuk teknis pengajuan kuota magang serta publikasi lowongan kerja bagi perusahaan mitra DUDI melalui sistem BKK.', sasaran: 'Perusahaan', tanggal: '2026-11-20', status: 'Dipublikasikan' },
-  ],
-  akun: [
-    { id: 1, nama: 'Davina Rosalia', role: 'Admin', tanggal: '2026-01-10' },
-    { id: 2, nama: 'PT Maju Jaya', role: 'Perusahaan', perusahaanNama: 'PT Maju Jaya', tanggal: '2026-11-12' },
-    { id: 3, nama: 'PT Astra Honda Motor', role: 'Perusahaan', perusahaanNama: 'PT Astra Honda Motor', tanggal: '2026-11-18' },
-  ],
+async function muatDashboard() {
+  dash.value = await getJson(`${API}/admin/dashboard`)
 }
 
-// Halaman Laporan Penempatan belum menyimpan ke localStorage,
-// jadi daftar ini harus disamakan dengan data di halaman tersebut.
-const penempatan = [
-  { nisn: '0057809123', tahun: 2026 },
-  { nisn: '0057903433', tahun: 2026 },
-  { nisn: '0058741900', tahun: 2026 },
-]
-
-function baca(nama) {
-  try {
-    const r = JSON.parse(localStorage.getItem(KEY[nama]))
-    if (Array.isArray(r)) return r
-  } catch (e) {}
-  return AWAL[nama]
+async function muatLamaran() {
+  const r = await getJson(`${API}/admin/dashboard/lamaran?page=${page.value}&per_page=${perPage}`)
+  lamaranRaw.value = r.data
+  total.value = r.total
 }
 
-const bacaSemua = () => Object.fromEntries(Object.keys(KEY).map((nama) => [nama, baca(nama)]))
-
-const data = ref(bacaSemua())
-
-// perbarui jika data berubah dari tab lain
-function sinkron(e) {
-  if (Object.values(KEY).includes(e.key)) data.value = bacaSemua()
+async function muatSemua() {
+  error.value = ''
+  const hasil = await Promise.allSettled([muatDashboard(), muatLamaran()])
+  if (hasil.some((h) => h.status === 'rejected')) error.value = 'Sebagian data dashboard gagal dimuat.'
+  loading.value = false
 }
 
-onMounted(() => window.addEventListener('storage', sinkron))
-onUnmounted(() => window.removeEventListener('storage', sinkron))
+// segarkan data saat tab kembali aktif (pengganti event "storage" yang lama)
+function saatTabAktif() {
+  if (document.visibilityState === 'visible') muatSemua()
+}
+
+onMounted(() => {
+  muatSemua()
+  document.addEventListener('visibilitychange', saatTabAktif)
+})
+onUnmounted(() => document.removeEventListener('visibilitychange', saatTabAktif))
 
 /* ============ UTIL ============ */
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
@@ -93,68 +86,37 @@ function formatTanggal(iso) {
 }
 
 function waktuLalu(iso) {
-  const hari = Math.round((new Date(today()) - new Date(iso)) / 86400000)
-  if (hari === 0) return 'Hari ini'
+  const hari = Math.round((new Date(today()) - new Date(iso.slice(0, 10))) / 86400000)
+  if (hari <= 0) return 'Hari ini'
   if (hari === 1) return 'Kemarin'
   return `${hari} hari yang lalu`
 }
 
 const fmt = (n) => new Intl.NumberFormat('id-ID').format(n)
-const terbaruDulu = (a, b) => (b.tanggal || '').localeCompare(a.tanggal || '')
 
 /* ============ KARTU STATISTIK ============ */
-const statistik = computed(() => {
-  const { alumni, perusahaan, lowongan, lamaran } = data.value
-  const hariIni = today()
-  const tahunIni = Number(hariIni.slice(0, 4))
-  const bulanIni = hariIni.slice(0, 7)
-
-  return {
-    alumni: alumni.length,
-    alumniTahunIni: alumni.filter((a) => Number(a.tahun) === tahunIni).length,
-    tahunIni,
-    perusahaan: perusahaan.length,
-    mitraBulanIni: perusahaan.filter((p) => (p.terdaftar || '').startsWith(bulanIni)).length,
-    // lowongan yang lewat batas pendaftaran tidak dihitung aktif
-    lowonganAktif: lowongan.filter((l) => l.status === 'Aktif' && l.penutupan >= hariIni).length,
-    lowonganMenunggu: lowongan.filter((l) => l.status === 'Menunggu').length,
-    lamaran: lamaran.length,
-    lamaranBelumSelesai: lamaran.filter((l) => !['Diterima', 'Ditolak'].includes(l.status)).length,
-  }
-})
+const statistik = computed(() => ({
+  ...dash.value.statistik,
+  tahunIni: new Date().getFullYear(),
+}))
 
 /* ============ GRAFIK KETERSERAPAN ============ */
 const bars = computed(() => {
-  // gabungkan alumni dan penempatan, NISN yang sama dihitung sekali
-  const semua = new Map()
-  data.value.alumni.forEach((a) => semua.set(a.nisn, { tahun: Number(a.tahun), bekerja: false }))
-  penempatan.forEach((p) => {
-    const lama = semua.get(p.nisn)
-    semua.set(p.nisn, { tahun: lama?.tahun ?? p.tahun, bekerja: true })
-  })
+  const daftar = [...dash.value.keterserapan].sort((a, b) => a.year - b.year)
+  const tertinggi = Math.max(1, ...daftar.map((d) => d.total))
 
-  const daftar = [...semua.values()]
-  const perTahun = [...new Set(daftar.map((a) => a.tahun))]
-    .sort((a, b) => a - b)
-    .slice(-4)
-    .map((year) => {
-      const angkatan = daftar.filter((a) => a.tahun === year)
-      return { year, total: angkatan.length, bekerja: angkatan.filter((a) => a.bekerja).length }
-    })
-
-  const tertinggi = Math.max(1, ...perTahun.map((d) => d.total))
-
-  return perTahun.map((d) => ({
+  return daftar.map((d) => ({
     ...d,
     totalH: (d.total / tertinggi) * 100,
     bekerjaH: (d.bekerja / tertinggi) * 100,
-    percent: ((d.bekerja / d.total) * 100).toFixed(1),
+    percent: d.total ? ((d.bekerja / d.total) * 100).toFixed(1) : '0.0',
   }))
 })
 
 const latest = computed(() => bars.value[bars.value.length - 1])
 
 /* ============ PENGUMUMAN ============ */
+// nilai target_pengguna di DB; samakan dengan pilihan di form pengumuman
 const toneSasaran = {
   'Semua Pengguna': 'blue',
   Alumni: 'yellow',
@@ -162,31 +124,22 @@ const toneSasaran = {
 }
 
 const pengumuman = computed(() =>
-  data.value.pengumuman
-    .filter((p) => p.status === 'Dipublikasikan')
-    .sort(terbaruDulu)
-    .slice(0, 2)
-    .map((p) => ({
-      id: p.id,
-      tag: p.sasaran,
-      tone: toneSasaran[p.sasaran] || 'blue',
-      title: p.judul,
-      desc: p.isi.split('\n')[0],
-      date: formatTanggal(p.tanggal),
-    })),
+  dash.value.pengumuman.map((p) => ({
+    id: p.id,
+    tag: p.sasaran,
+    tone: toneSasaran[p.sasaran] || 'blue',
+    title: p.judul,
+    desc: (p.isi || '').split('\n')[0],
+    date: formatTanggal(p.tanggal),
+  })),
 )
 
 /* ============ TABEL LAMARAN ============ */
-const page = ref(1)
-const perPage = 4
-
-const semuaLamaran = computed(() => [...data.value.lamaran].sort(terbaruDulu))
-const total = computed(() => semuaLamaran.value.length)
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / perPage)))
 const halaman = computed(() => Math.min(page.value, pageCount.value))
 
 const lamaran = computed(() =>
-  semuaLamaran.value.slice((halaman.value - 1) * perPage, halaman.value * perPage).map((l) => ({
+  lamaranRaw.value.map((l) => ({
     id: l.id,
     name: l.nama,
     jurusan: l.jurusan,
@@ -197,27 +150,13 @@ const lamaran = computed(() =>
   })),
 )
 
+// key = nilai enum status di tabel lamarans
 const statusMap = {
-  'Menunggu Diproses': {
-    label: 'Menunggu',
-    cls: 'status--pending',
-  },
-  Diproses: {
-    label: 'Diproses',
-    cls: 'status--proses',
-  },
-  Wawancara: {
-    label: 'Wawancara',
-    cls: 'status--wawancara',
-  },
-  Diterima: {
-    label: 'Diterima',
-    cls: 'status--diterima',
-  },
-  Ditolak: {
-    label: 'Ditolak',
-    cls: 'status--ditolak',
-  },
+  dikirim: { label: 'Menunggu', cls: 'status--pending' },
+  diproses: { label: 'Diproses', cls: 'status--proses' },
+  wawancara: { label: 'Wawancara', cls: 'status--wawancara' },
+  diterima: { label: 'Diterima', cls: 'status--diterima' },
+  ditolak: { label: 'Ditolak', cls: 'status--ditolak' },
 }
 
 const palette = [
@@ -227,7 +166,7 @@ const palette = [
   { bg: '#fce7f3', fg: '#db2777' },
 ]
 
-function initials(name) {
+function initials(name = '') {
   return name
     .split(' ')
     .slice(0, 2)
@@ -236,81 +175,36 @@ function initials(name) {
     .toUpperCase()
 }
 
-function avatarStyle(name) {
+function avatarStyle(name = '') {
   const c = palette[name.length % palette.length]
-  return {
-    background: c.bg,
-    color: c.fg,
-  }
+  return { background: c.bg, color: c.fg }
 }
 
 const pages = computed(() => {
   const end = Math.min(pageCount.value, Math.max(halaman.value + 1, 3))
   const list = []
-
-  for (let p = Math.max(1, end - 2); p <= end; p++) {
-    list.push(p)
-  }
-
+  for (let p = Math.max(1, end - 2); p <= end; p++) list.push(p)
   return list
 })
 
-function go(p) {
-  if (p < 1 || p > pageCount.value) return
-
+async function go(p) {
+  if (p < 1 || p > pageCount.value || p === page.value) return
+  const sebelumnya = page.value
   page.value = p
+  try {
+    await muatLamaran()
+  } catch (e) {
+    page.value = sebelumnya
+    error.value = 'Gagal memuat halaman lamaran.'
+  }
 }
 
 /* ============ AKTIVITAS TERBARU ============ */
-// disusun dari tanggal pada data (data belum menyimpan jam)
-const aktivitas = computed(() => {
-  const { lamaran, lowongan, akun, pengumuman } = data.value
-
-  const semua = [
-    ...lamaran.map((l) => ({
-      id: `lamaran-${l.id}`,
-      tanggal: l.tanggal,
-      who: `Alumni ${l.nama}`,
-      text: `mengirim lamaran ke ${l.perusahaan}.`,
-      tone: 'gray',
-    })),
-    ...lowongan.map((l) => ({
-      id: `lowongan-${l.id}`,
-      tanggal: l.ditambahkan,
-      who: `Lowongan ${l.posisi}`,
-      text: `dari ${l.perusahaan} ditambahkan.`,
-      tone: 'blue',
-    })),
-    ...akun
-      .filter((a) => a.role === 'Perusahaan')
-      .map((a) => ({
-        id: `akun-${a.id}`,
-        tanggal: a.tanggal,
-        who: 'Admin BKK',
-        text: `membuat akun perusahaan untuk ${a.perusahaanNama || a.nama}.`,
-        tone: 'blue',
-      })),
-    ...pengumuman
-      .filter((p) => p.status === 'Dipublikasikan')
-      .map((p) => ({
-        id: `pengumuman-${p.id}`,
-        tanggal: p.tanggal,
-        who: 'Admin BKK',
-        text: `mempublikasikan pengumuman "${p.judul}".`,
-        tone: 'blue',
-      })),
-  ]
-
-  const hariIni = today()
-
-  return semua
-    .filter((a) => a.tanggal && a.tanggal <= hariIni)
-    .sort(terbaruDulu)
-    .slice(0, 4)
-    .map((a) => ({ ...a, time: waktuLalu(a.tanggal) }))
-})
+// server sudah menggabungkan, mengurutkan, dan membatasi 4 item
+const aktivitas = computed(() =>
+  dash.value.aktivitas.map((a) => ({ ...a, time: waktuLalu(a.tanggal) })),
+)
 </script>
-
 
 <template>
   <div class="dash">
@@ -326,6 +220,10 @@ const aktivitas = computed(() => {
         <p>Sistem Informasi Bursa Kerja Khusus (BKK) SMKN 1 Purwosari</p>
       </div>
     </header>
+
+    <!-- STATUS PEMUATAN DATA -->
+    <p v-if="loading" class="kosong">Memuat data…</p>
+    <p v-else-if="error" class="kosong">{{ error }}</p>
 
     <!-- ============ KARTU STATISTIK ============ -->
     <section class="stats">
@@ -446,7 +344,7 @@ const aktivitas = computed(() => {
                 :style="{ height: b.bekerjaH + '%' }"
               >
                 <span
-                  v-if="b.year === latest.year"
+                  v-if="latest && b.year === latest.year"
                   class="bar__tip"
                 >
                   {{ b.percent }}%
@@ -583,22 +481,22 @@ const aktivitas = computed(() => {
                 </td>
 
                 <td>{{ r.position }}</td>
-                <td>{{ r.company }}</td>
+                <td>{{ r.company ?? '-' }}</td>
                 <td class="muted">{{ r.date }}</td>
 
                 <td class="center">
                   <span
                     class="status"
-                    :class="statusMap[r.status].cls"
+                    :class="statusMap[r.status]?.cls"
                   >
-                    {{ statusMap[r.status].label }}
+                    {{ statusMap[r.status]?.label ?? r.status }}
                   </span>
                 </td>
               </tr>
 
               <tr v-if="!lamaran.length">
                 <td colspan="5" class="empty">
-                  Belum ada lamaran.
+                  {{ loading ? 'Memuat data…' : 'Belum ada lamaran.' }}
                 </td>
               </tr>
             </tbody>

@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 
 const props = defineProps({
   dataAkun: { type: Object, required: true },
@@ -9,44 +9,62 @@ const props = defineProps({
   roleMeta: { type: Object, required: true },
   daftarStatus: { type: Array, required: true },
   akunLoginId: { type: Number, required: true },
+  saving: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['simpan', 'batal'])
 
+// Salinan data, agar data asli di daftar tidak berubah sebelum disimpan.
 const form = ref(JSON.parse(JSON.stringify(props.dataAkun)))
-// perusahaan yang sudah dihapus harus dipilih ulang
+
+// Perusahaan yang sudah dihapus atau belum terhubung harus dipilih ulang.
 if (!props.daftarPerusahaan.some((p) => p.id === form.value.perusahaanId)) {
   form.value.perusahaanId = ''
 }
 
-const akunSendiri = props.dataAkun.id === props.akunLoginId
 const errors = ref({})
 
-// nama diisi otomatis dari nama perusahaan jika masih kosong
+const akunSendiri = props.dataAkun.id === props.akunLoginId
+
+// Role di luar daftar (misalnya Alumni) tidak boleh diubah dari halaman ini.
+const roleTerkunci = akunSendiri || !props.daftarRole.includes(props.dataAkun.role)
+
+// roleMeta dari index.vue tidak punya contoh isian, jadi didefinisikan di sini.
+const CONTOH_NAMA = { Admin: 'Nama administrator', Perusahaan: 'PT Contoh Sejahtera' }
+const contohNama = computed(() => CONTOH_NAMA[form.value.role] ?? 'Nama pengguna')
+
+// Nama diisi otomatis dari nama perusahaan jika masih kosong.
 function isiNama() {
   if (form.value.nama.trim()) return
   const p = props.daftarPerusahaan.find((x) => x.id === form.value.perusahaanId)
   if (p) form.value.nama = p.nama
 }
 
+// Validasi ringan. Aturan utama (email unik) tetap dicek Laravel.
 function validasi() {
   const e = {}
   const f = form.value
+
   if (f.role === 'Perusahaan' && !props.daftarPerusahaan.some((p) => p.id === f.perusahaanId)) {
     e.perusahaanId = 'Pilih data perusahaan yang terdaftar'
   }
+
   if (f.nama.trim().length < 3) e.nama = 'Nama minimal 3 karakter'
+
   const email = f.email.trim().toLowerCase()
-  if (!/^\S+@\S+\.\S+$/.test(email)) e.email = 'Format email tidak valid'
-  else if (props.daftarAkun.some((a) => a.email.toLowerCase() === email && a.id !== f.id)) {
+  if (!/^\S+@\S+\.\S+$/.test(email)) {
+    e.email = 'Format email tidak valid'
+  } else if (props.daftarAkun.some((a) => a.email.toLowerCase() === email && a.id !== f.id)) {
     e.email = 'Email sudah digunakan akun lain'
   }
+
   errors.value = e
   return Object.keys(e).length === 0
 }
 
 function simpan() {
-  if (!validasi()) return
+  if (props.saving || !validasi()) return
+
   emit('simpan', {
     ...form.value,
     perusahaanId: form.value.role === 'Perusahaan' ? form.value.perusahaanId : null,
@@ -70,13 +88,15 @@ function simpan() {
       <div class="m-body">
         <h4 class="sec">Peran Pengguna</h4>
         <div class="roles">
-          <label v-for="r in daftarRole" :key="r" class="role-opt" :class="[roleMeta[r].cls, { on: form.role === r }]">
-            <input v-model="form.role" type="radio" :value="r" :disabled="akunSendiri" />
-            <i class="bi" :class="roleMeta[r].icon"></i>
+          <label v-for="r in daftarRole" :key="r" class="role-opt" :class="[roleMeta[r]?.cls, { on: form.role === r }]">
+            <input v-model="form.role" type="radio" :value="r" :disabled="roleTerkunci" />
+            <i class="bi" :class="roleMeta[r]?.icon"></i>
             <span>{{ r }}</span>
           </label>
         </div>
-        <small v-if="akunSendiri" class="hint">Role akun yang sedang login tidak dapat diubah.</small>
+        <small v-if="roleTerkunci" class="hint">
+          {{ akunSendiri ? 'Role akun yang sedang login tidak dapat diubah.' : `Role ${dataAkun.role} tidak dapat diubah dari halaman ini.` }}
+        </small>
 
         <h4 class="sec">Data Akun</h4>
 
@@ -95,7 +115,7 @@ function simpan() {
 
         <label class="field">
           <span>Nama Pengguna</span>
-          <input v-model="form.nama" :placeholder="roleMeta[form.role].contoh" />
+          <input v-model="form.nama" :placeholder="contohNama" />
           <em v-if="errors.nama">{{ errors.nama }}</em>
         </label>
 
@@ -108,16 +128,17 @@ function simpan() {
         <label class="field">
           <span>Status Akun</span>
           <select v-model="form.status" :disabled="akunSendiri">
-            <option v-for="s in daftarStatus" :key="s">{{ s }}</option>
+            <option v-for="s in daftarStatus" :key="s" :value="s">{{ s }}</option>
           </select>
           <em v-if="errors.status">{{ errors.status }}</em>
+          <small v-if="akunSendiri" class="hint">Akun yang sedang login tidak dapat dinonaktifkan.</small>
         </label>
       </div>
 
       <footer class="m-foot">
         <button type="button" class="btn btn--ghost" @click="emit('batal')">Batal</button>
-        <button type="submit" class="btn btn--primary">
-          <i class="bi bi-check2"></i> Simpan Perubahan
+        <button type="submit" class="btn btn--primary" :disabled="saving">
+          <i class="bi bi-check2"></i> {{ saving ? 'Menyimpan...' : 'Simpan Perubahan' }}
         </button>
       </footer>
     </form>
@@ -141,6 +162,11 @@ function simpan() {
   transition: 0.2s;
 }
 
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .btn--lg {
   padding: 11px 20px;
   font-size: 12px;
@@ -152,7 +178,7 @@ function simpan() {
   box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28);
 }
 
-.btn--primary:hover {
+.btn--primary:hover:not(:disabled) {
   transform: translateY(-1px);
   box-shadow: 0 8px 20px rgba(37, 99, 235, 0.36);
 }

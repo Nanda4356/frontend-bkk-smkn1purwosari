@@ -1,157 +1,34 @@
 <script setup>
-import { ref } from 'vue'
-import { LABEL_FIELD, tanggalLokal } from './verifikasi-alumni'
+import { ref, watch } from 'vue'
 
 const props = defineProps({
-  daftarAlumni: { type: Array, required: true },
   jurusanMap: { type: Object, required: true },
-  berkasSesi: { type: Map, required: true },
-  formatTanggal: { type: Function, required: true }
+  saving: { type: Boolean, default: false },
+  errorServer: { type: Object, default: () => ({}) }
 })
-
 const emit = defineEmits(['simpan', 'tutup'])
 
-// Form kosong untuk alumni baru.
 const form = ref({
-  id: null,
-  nama: '',
-  nisn: '',
-  jurusan: 'RPL',
-  tahun: new Date().getFullYear(),
-  telp: '',
-  alamat: '',
-  cv: null,
-  diperbarui: tanggalLokal()
+  nama: '', nisn: '', jurusan: Object.keys(props.jurusanMap)[0] ?? '',
+  tahun: new Date().getFullYear(), telp: '', alamat: ''
 })
+const cvFile = ref(null)
 const errors = ref({})
 
-const jurusanKode = Object.keys(props.jurusanMap)
+// Semua error validasi datang dari Laravel (422).
+watch(() => props.errorServer, nilai => (errors.value = { ...nilai }))
 
-/* Berkas CV */
-
-let urutanBerkas = 0
-
-function fmtUkuran(b) {
-  if (b >= 1048576) {
-    return `${(b / 1048576).toFixed(1)}MB`
-  }
-
-  return `${Math.max(1, Math.round(b / 1024))}KB`
+function pilihBerkas(event) {
+  const berkas = event.target.files?.[0]
+  event.target.value = ''
+  if (!berkas) return
+  cvFile.value = berkas
+  errors.value = { ...errors.value, cv: '' }
 }
 
-function pilihBerkas(e) {
-  const f = e.target.files?.[0]
-
-  e.target.value = ''
-
-  if (!f) return
-
-  if (!/\.(pdf|docx?)$/i.test(f.name)) {
-    errors.value = {
-      ...errors.value,
-      cv: 'Format harus PDF, DOC, atau DOCX'
-    }
-
-    return
-  }
-
-  if (f.size > 2 * 1024 * 1024) {
-    errors.value = {
-      ...errors.value,
-      cv: 'Ukuran berkas maksimal 2 MB'
-    }
-
-    return
-  }
-
-  const berkas = {
-    nama: f.name,
-    ukuran: fmtUkuran(f.size),
-    kunci: `${Date.now()}-${++urutanBerkas}`
-  }
-
-  errors.value = {
-    ...errors.value,
-    cv: ''
-  }
-
-  props.berkasSesi.set(
-    berkas.kunci,
-    URL.createObjectURL(f)
-  )
-
-  if (f.size <= 300 * 1024) {
-    const tujuan = form.value
-    const r = new FileReader()
-
-    r.onload = () => {
-      tujuan.cv = {
-        ...berkas,
-        url: r.result
-      }
-    }
-
-    r.readAsDataURL(f)
-  } else {
-    form.value.cv = berkas
-  }
-}
-
-function hapusBerkas() {
-  form.value.cv = null
-}
-
-/* Validasi dan simpan */
-
-function validasi() {
-  const e = {}
-  const f = form.value
-
-  if (!f.nama.trim()) {
-    e.nama = 'Nama lengkap wajib diisi'
-  }
-
-  if (!/^\d{10}$/.test(f.nisn)) {
-    e.nisn = 'NISN harus 10 digit angka'
-  } else if (
-    props.daftarAlumni.some(
-      a => a.nisn === f.nisn && a.id !== f.id
-    )
-  ) {
-    e.nisn = 'NISN sudah terdaftar'
-  }
-
-  if (!/^\d{4}$/.test(String(f.tahun))) {
-    e.tahun = 'Isi tahun, contoh 2026'
-  }
-
-  if (f.telp.replace(/\D/g, '').length < 8) {
-    e.telp = 'No. telepon minimal 8 digit'
-  }
-
-  if (!f.alamat.trim()) {
-    e.alamat = 'Alamat wajib diisi'
-  }
-
-  errors.value = e
-
-  return Object.keys(e).length === 0
-}
-
-function simpan() {
-  if (!validasi()) return
-
-  const data = {}
-
-  for (const f of Object.keys(LABEL_FIELD)) {
-    data[f] = form.value[f]
-  }
-
-  data.nama = data.nama.trim()
-  data.alamat = data.alamat.trim()
-  data.tahun = Number(data.tahun)
-
-  emit('simpan', data)
+const simpan = () => {
+  if (props.saving) return
+  emit('simpan', { ...form.value, cv: cvFile.value || undefined })
 }
 </script>
 
@@ -189,8 +66,9 @@ function simpan() {
         <label class="field">
           <span>Jurusan</span>
           <select v-model="form.jurusan">
-            <option v-for="k in jurusanKode" :key="k" :value="k">{{ k }} ({{ jurusanMap[k] }})</option>
+            <option v-for="(nama, kode) in jurusanMap" :key="kode" :value="kode">{{ kode }} ({{ nama }})</option>
           </select>
+          <em v-if="errors.jurusan">{{ errors.jurusan }}</em>
         </label>
 
         <label class="field">
@@ -207,23 +85,23 @@ function simpan() {
 
         <div class="sec-title sec-title--between">
           <span>Dokumen Alumni</span>
-          <small>{{ form.cv ? '1 Berkas Terlampir' : 'Belum ada berkas' }}</small>
+          <small>{{ cvFile ? '1 Berkas Terlampir' : 'Belum ada berkas' }}</small>
         </div>
 
-        <div v-if="form.cv" class="file">
+        <div v-if="cvFile" class="file">
           <span class="file__icon"><i class="bi bi-file-earmark-pdf"></i></span>
           <div class="file__info">
-            <b>{{ form.cv.nama }}</b>
-            <small>Dokumen CV alumni · {{ form.cv.ukuran }}</small>
+            <b>{{ cvFile.name }}</b>
+            <small>Dokumen CV alumni · {{ Math.max(1, Math.round(cvFile.size / 1024)) }}KB</small>
           </div>
-          <button type="button" class="btn btn--danger-soft btn--sm" @click="hapusBerkas">
+          <button type="button" class="btn btn--danger-soft btn--sm" @click="cvFile = null">
             <i class="bi bi-trash"></i> Hapus
           </button>
         </div>
 
         <label class="upload">
           <i class="bi bi-cloud-arrow-up"></i>
-          <span>{{ form.cv ? 'Ganti berkas CV' : 'Unggah berkas CV' }}</span>
+          <span>{{ cvFile ? 'Ganti berkas CV' : 'Unggah berkas CV' }}</span>
           <small>PDF / DOC / DOCX, maksimal 2 MB</small>
           <input type="file" accept=".pdf,.doc,.docx" hidden @change="pilihBerkas" />
         </label>
@@ -231,16 +109,17 @@ function simpan() {
       </div>
 
       <footer class="m-foot">
-        <small>Terakhir diperbarui: {{ formatTanggal(form.diperbarui) }}</small>
+        <small>Data otomatis berstatus terverifikasi</small>
         <div class="m-foot__act">
           <button type="button" class="btn btn--ghost" @click="emit('tutup')">Batal</button>
-          <button type="submit" class="btn btn--primary"><i class="bi bi-check2"></i> Simpan Data</button>
+          <button type="submit" class="btn btn--primary" :disabled="saving">
+            <i class="bi bi-check2"></i> {{ saving ? 'Menyimpan...' : 'Simpan Data' }}
+          </button>
         </div>
       </footer>
     </form>
   </div>
 </template>
-
 <style scoped>
 /* ===== tombol ===== */
 .btn {

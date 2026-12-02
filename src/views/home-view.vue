@@ -100,7 +100,7 @@ const cards = [
     <LowonganTerbaru />
   </main>
 
-  <FooterSection />
+  <FooterSection /> 
 </template>
 
 <style scoped>

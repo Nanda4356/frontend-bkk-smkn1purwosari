@@ -1,366 +1,89 @@
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
-
-import {
-  STATUS,
-  DATA_UTAMA,
-  LABEL_FIELD,
-  tanggalLokal,
-  normalisasi,
-  verifikasiData,
-  mintaPerbaikanData,
-  tambahDataAdmin,
-  ubahDataAdmin
-} from './verifikasi-alumni'
+import { ref, computed, watch, onMounted } from 'vue'
+import { alumniApi, pesanError, errorPerField } from '@/api/alumni'
 import CreateAlumni from './create.vue'
 import EditAlumni from './edit.vue'
+import { useToast } from '@/composables/useToast'
 
-const STORAGE_KEY = 'bkk-alumni-v3'
-const ADMIN_AKTIF = 'Admin BKK'
+const fmt = angka => new Intl.NumberFormat('id-ID').format(angka)
 
-const jurusanMap = {
-  RPL: 'Rekayasa Perangkat Lunak',
-  TKJ: 'Teknik Komputer dan Jaringan',
-  DKV: 'Desain Komunikasi Visual',
-  MKT: 'Mekatronika',
-  TL: 'Teknik Pengelasan',
-  TPM: 'Teknik Pemesinan',
-  TKR: 'Teknik Kendaraan Ringan',
-  TBKR: 'Teknik Bodi Kendaraan Ringan',
-  APHP: 'Agribisnis Pengolahan Hasil Pertanian',
-  ATPH: 'Agribisnis Tanaman Pangan dan Hortikultura'
-}
+/* Toast */
+const toast = useToast()
+const showToast = pesan => toast.success('Berhasil', pesan)
+const showError = error => toast.error('Gagal', pesanError(error))
 
-const jurusanKode = Object.keys(jurusanMap)
+/* Data dari server */
+const jurusanMap = ref({})
+const daftarAlumni = ref([])
+const meta = ref({ current_page: 1, last_page: 1, total: 0, from: 0, to: 0, per_page: 6 })
+const stats = ref({
+  total: 0, tahunTerbaru: '-', terbaru: 0, menunggu: 0, terverifikasi: 0,
+  perluPerbaikan: 0, persenMenunggu: 0, persenTerverifikasi: 0, tahunList: []
+})
 
-const seed = [
-  {
-    id: 1,
-    nama: 'Andi Saputra',
-    nisn: '0061234501',
-    jurusan: 'DKV',
-    tahun: 2026,
-    telp: '0812-1111-2201',
-    alamat: 'Desa Purwosari, Kec. Purwosari, Pasuruan',
-    verified: true,
-    sumberData: 'admin',
-    verifikasi: {
-      oleh: 'Admin BKK',
-      waktu: '2026-05-20T08:00:00'
-    },
-    cv: {
-      nama: 'CV_AndiSaputra.pdf',
-      ukuran: '1.2MB'
-    },
-    diperbarui: '2026-05-20'
-  },
-  {
-    id: 2,
-    nama: 'Nanda Rezqy Agyun Putra',
-    nisn: '0064920183',
-    jurusan: 'RPL',
-    tahun: 2025,
-    telp: '0812-3456-7890',
-    alamat: 'Desa Bakalan, Kec. Purwosari, Pasuruan',
-    verified: true,
-    sumberData: 'admin',
-    verifikasi: {
-      oleh: 'Admin BKK',
-      waktu: '2026-05-24T08:00:00'
-    },
-    cv: {
-      nama: 'CV_NandaRezqy.pdf',
-      ukuran: '1.4MB'
-    },
-    diperbarui: '2026-05-24'
-  }
-]
+const kataCari = ref('')
+const filterJurusan = ref('')
+const filterTahun = ref('')
+const filterStatus = ref('')
+const halaman = ref(1)
 
-function bacaStorage() {
+async function muatData() {
   try {
-    const r = localStorage.getItem(STORAGE_KEY)
-
-    if (r) {
-      return JSON.parse(r).map(normalisasi)
-    }
-  } catch (e) {
-    console.error('Gagal membaca data alumni:', e)
-  }
-
-  return null
-}
-
-const alumni = ref(
-  bacaStorage() ?? JSON.parse(JSON.stringify(seed)).map(normalisasi)
-)
-
-watch(
-  alumni,
-  v => {
-    try {
-      const teks = JSON.stringify(v)
-
-      if (localStorage.getItem(STORAGE_KEY) !== teks) {
-        localStorage.setItem(STORAGE_KEY, teks)
-      }
-    } catch (e) {
-      showToast('Penyimpanan browser penuh, perubahan belum tersimpan.')
-    }
-  },
-  { deep: true }
-)
-
-// Sinkronisasi jika data berubah dari tab lain.
-function sinkron(e) {
-  if (e.key !== STORAGE_KEY) return
-
-  const data = bacaStorage()
-
-  if (data) {
-    alumni.value = data
+    const hasil = await alumniApi.list({
+      page: halaman.value,
+      q: kataCari.value.trim() || undefined,
+      jurusan: filterJurusan.value || undefined,
+      tahun: filterTahun.value || undefined,
+      status: filterStatus.value || undefined
+    })
+    daftarAlumni.value = hasil.data
+    meta.value = hasil.meta
+  } catch (error) {
+    showError(error)
   }
 }
 
-const BULAN = [
-  'Januari',
-  'Februari',
-  'Maret',
-  'April',
-  'Mei',
-  'Juni',
-  'Juli',
-  'Agustus',
-  'September',
-  'Oktober',
-  'November',
-  'Desember'
-]
-
-function fmtTanggal(iso) {
-  if (!iso) return '-'
-
-  const teks = iso.includes('T')
-    ? tanggalLokal(new Date(iso))
-    : iso
-
-  const [y, m, d] = teks.split('-')
-
-  return `${Number(d)} ${BULAN[Number(m) - 1]} ${y}`
+async function muatStats() {
+  try { stats.value = await alumniApi.stats() } catch (error) { showError(error) }
 }
 
-function fmtWaktu(iso) {
-  const jam = new Date(iso).toLocaleTimeString('id-ID', {
-    hour: '2-digit',
-    minute: '2-digit'
-  })
+const refresh = () => Promise.all([muatData(), muatStats()])
 
-  return `${fmtTanggal(iso)}, ${jam}`
-}
+// Pencarian ditunda 400 ms, filter lain langsung. Ganti filter = kembali ke halaman 1.
+let timerCari
+const keHalamanSatu = () => (halaman.value === 1 ? muatData() : (halaman.value = 1))
+watch(kataCari, () => { clearTimeout(timerCari); timerCari = setTimeout(keHalamanSatu, 400) })
+watch([filterJurusan, filterTahun, filterStatus], keHalamanSatu)
+watch(halaman, muatData)
 
-const fmt = n => new Intl.NumberFormat('id-ID').format(n)
-
-const inisial = nama =>
-  nama
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map(k => k[0])
-    .join('')
-    .toUpperCase()
-
-const formatBerkas = nama => nama.split('.').pop().toUpperCase()
-
-function tampilNilai(field, v) {
-  if (field === 'jurusan') {
-    return `${v} - ${jurusanMap[v] ?? v}`
-  }
-
-  return v || '(kosong)'
-}
-
-/* Statistik alumni */
-
-const hitung = status =>
-  alumni.value.filter(a => a.statusVerifikasi === status).length
-
-const TAHUN_TERBARU = 2026
-
-const totalAlumni = computed(() => alumni.value.length)
-
-const terbaru = computed(() =>
-  alumni.value.filter(a => a.tahun === TAHUN_TERBARU).length
-)
-
-const menunggu = computed(() => hitung('menunggu'))
-
-const verified = computed(() => hitung('terverifikasi'))
-
-const perluPerbaikan = computed(() =>
-  hitung('perlu_perbaikan')
-)
-
-const persen = n =>
-  totalAlumni.value
-    ? Math.round((n / totalAlumni.value) * 100)
-    : 0
-
-/* Pencarian dan filter */
-
-const q = ref('')
-const fJurusan = ref('')
-const fTahun = ref('')
-const fStatus = ref('')
-
-const tahunOptions = computed(() =>
-  [...new Set(alumni.value.map(a => a.tahun))]
-    .sort((a, b) => b - a)
-)
-
-const isFiltering = computed(() =>
-  !!(
-    q.value.trim() ||
-    fJurusan.value ||
-    fTahun.value ||
-    fStatus.value
-  )
-)
-
-const filtered = computed(() => {
-  const k = q.value.trim().toLowerCase()
-
-  return alumni.value.filter(a =>
-    (!k ||
-      a.nama.toLowerCase().includes(k) ||
-      a.nisn.includes(k)) &&
-    (!fJurusan.value || a.jurusan === fJurusan.value) &&
-    (!fTahun.value || a.tahun === Number(fTahun.value)) &&
-    (!fStatus.value || a.statusVerifikasi === fStatus.value)
-  )
-})
-
-function resetFilter() {
-  q.value = ''
-  fJurusan.value = ''
-  fTahun.value = ''
-  fStatus.value = ''
-}
-
-const perPage = 6
-
-const page = ref(1)
-
-const pages = computed(() =>
-  Math.max(1, Math.ceil(filtered.value.length / perPage))
-)
-
-const pagedRows = computed(() =>
-  filtered.value.slice(
-    (page.value - 1) * perPage,
-    page.value * perPage
-  )
-)
-
-const nomorAwal = computed(() =>
-  (page.value - 1) * perPage
-)
-
-watch(
-  [q, fJurusan, fTahun, fStatus],
-  () => {
-    page.value = 1
-  }
-)
-
-watch(pages, n => {
-  if (page.value > n) {
-    page.value = n
-  }
-})
-
-const dari = computed(() =>
-  filtered.value.length ? nomorAwal.value + 1 : 0
-)
-
-const sampai = computed(() =>
-  nomorAwal.value + pagedRows.value.length
-)
-
-/* Modal dan notifikasi */
-
+/* Modal */
 const modal = ref(null)
-const detailId = ref(null)
-
-const detail = computed(() =>
-  alumni.value.find(a => a.id === detailId.value)
-)
-
+const detail = ref(null)
 const target = ref(null)
+const saving = ref(false)
+const errorForm = ref({})
+const tutup = () => (modal.value = null)
 
-const toast = ref('')
-
-let toastTimer
-
-function showToast(t) {
-  toast.value = t
-
-  clearTimeout(toastTimer)
-
-  toastTimer = setTimeout(() => {
-    toast.value = ''
-  }, 2600)
+async function ambilDetail(alumni) {
+  try { detail.value = await alumniApi.show(alumni.id); return true }
+  catch (error) { showError(error); return false }
 }
 
-function bukaDetail(a) {
-  detailId.value = a.id
-  resetPemeriksaan()
-  modal.value = 'detail'
-}
-
-function bukaTambah() {
-  modal.value = 'tambah'
-}
-
-function bukaUbah(a) {
-  detailId.value = a.id
-  modal.value = 'ubah'
-}
-
-function bukaHapus(a) {
-  target.value = a
-  modal.value = 'hapus'
-}
-
-function tutup() {
-  modal.value = null
-}
+async function bukaDetail(alumni) { resetPemeriksaan(); if (await ambilDetail(alumni)) modal.value = 'detail' }
+function bukaTambah() { errorForm.value = {}; modal.value = 'tambah' }
+async function bukaUbah(alumni) { errorForm.value = {}; if (await ambilDetail(alumni)) modal.value = 'ubah' }
+function bukaHapus(alumni) { target.value = alumni; modal.value = 'hapus' }
 
 /* Pemeriksaan dan verifikasi */
-
-const barisIdentitas = computed(() => {
-  const a = detail.value
-
-  if (!a) return []
-
-  return DATA_UTAMA.map(f => ({
-    field: f,
-    label: LABEL_FIELD[f],
-    isi: tampilNilai(f, a[f])
-  }))
-})
-
 const cocok = ref([])
-
 const formAlasan = ref(false)
-
 const alasan = ref('')
 const errorAlasan = ref('')
 
 const semuaCocok = computed(() =>
-  cocok.value.length === DATA_UTAMA.length
+  !!detail.value && cocok.value.length === detail.value.dataUtama.length
 )
-
-const diubah = field =>
-  detail.value?.perubahan.some(p => p.field === field)
+const diubah = field => detail.value?.perubahan.some(item => item.field === field)
 
 function resetPemeriksaan() {
   cocok.value = []
@@ -369,186 +92,98 @@ function resetPemeriksaan() {
   errorAlasan.value = ''
 }
 
-// Pemeriksaan diulang jika data utama atau status berubah.
-watch(
-  () =>
-    detail.value &&
-    JSON.stringify([
-      detail.value.id,
-      detail.value.statusVerifikasi,
-      ...DATA_UTAMA.map(f => detail.value[f])
-    ]),
-  resetPemeriksaan
-)
+function bukaAlasan() { formAlasan.value = true; alasan.value = ''; errorAlasan.value = '' }
 
-function bukaAlasan() {
-  formAlasan.value = true
-  alasan.value = ''
-  errorAlasan.value = ''
+async function ubahStatus(aksi, pesanSukses, tanganiError) {
+  if (saving.value) return
+  saving.value = true
+  try {
+    detail.value = await aksi()
+    resetPemeriksaan()
+    showToast(pesanSukses)
+    refresh()
+  } catch (error) {
+    tanganiError(error)
+  } finally {
+    saving.value = false
+  }
 }
 
 function verifikasi() {
-  if (!semuaCocok.value || !detail.value) return
-
-  if (verifikasiData(detail.value, ADMIN_AKTIF)) {
-    showToast('Data alumni berhasil diverifikasi.')
-  }
+  if (!semuaCocok.value) return
+  ubahStatus(
+    () => alumniApi.verifikasi(detail.value.id),
+    'Data alumni berhasil diverifikasi.',
+    error => showError(error)
+  )
 }
 
 function kirimAlasan() {
-  if (!alasan.value.trim()) {
-    errorAlasan.value = 'Alasan wajib diisi.'
-    return
-  }
-
-  if (!detail.value) return
-
-  if (
-    mintaPerbaikanData(
-      detail.value,
-      ADMIN_AKTIF,
-      alasan.value
-    )
-  ) {
-    showToast('Permintaan perbaikan berhasil dikirim.')
-    resetPemeriksaan()
-  }
+  if (!alasan.value.trim()) { errorAlasan.value = 'Alasan wajib diisi.'; return }
+  ubahStatus(
+    () => alumniApi.mintaPerbaikan(detail.value.id, alasan.value.trim()),
+    'Permintaan perbaikan berhasil dikirim.',
+    error => (errorAlasan.value = pesanError(error))
+  )
 }
 
 /* Berkas CV */
-
-const berkasSesi = new Map()
-
-const sumberBerkas = c =>
-  c?.url || berkasSesi.get(c?.kunci) || ''
-
-const bisaDilihat = c =>
-  formatBerkas(c.nama) === 'PDF'
-
-const pesanTanpaBerkas =
-  'Isi berkas tidak tersedia. File asli perlu disimpan di server.'
-
-async function lihatBerkas(c) {
-  const sumber = sumberBerkas(c)
-
-  if (!sumber) {
-    return showToast(pesanTanpaBerkas)
-  }
-
-  const tab = window.open('', '_blank')
-
-  if (!tab) {
-    return showToast('Izinkan pop-up untuk melihat berkas.')
-  }
-
-  tab.opener = null
-
-  if (sumber.startsWith('data:')) {
-    const isi = await (await fetch(sumber)).blob()
-
-    tab.location.href = URL.createObjectURL(
-      new Blob([isi], { type: 'application/pdf' })
-    )
-  } else {
-    tab.location.href = sumber
-  }
+const lihatBerkas = cv => window.open(cv.url, '_blank', 'noopener')
+function unduh(cv) {
+  const link = document.createElement('a')
+  link.href = cv.url
+  link.download = cv.nama
+  link.target = '_blank'
+  link.click()
 }
 
-function unduh(c) {
-  const sumber = sumberBerkas(c)
-
-  if (!sumber) {
-    return showToast(pesanTanpaBerkas)
-  }
-
-  const a = document.createElement('a')
-
-  a.href = sumber
-  a.download = c.nama
-  a.click()
-}
-
-/* Tambah, edit, dan hapus alumni */
-
-// Data dari create.vue sudah divalidasi.
-function simpanTambah(data) {
-  const baru = tambahDataAdmin(
-    {
-      ...data,
-      id: Date.now(),
-      diperbarui: tanggalLokal()
-    },
-    ADMIN_AKTIF
-  )
-
-  alumni.value.push(baru)
-
-  resetFilter()
-
-  page.value = Math.ceil(
-    alumni.value.length / perPage
-  )
-
-  tutup()
-
-  showToast(
-    'Data alumni berhasil ditambahkan dan otomatis terverifikasi.'
-  )
-}
-
-// Data dari edit.vue sudah divalidasi.
-function simpanUbah(data) {
-  const item = detail.value
-
-  if (!item) {
+/* Tambah, ubah, hapus */
+async function simpan(aksi, pesanSukses) {
+  if (saving.value) return
+  saving.value = true
+  errorForm.value = {}
+  try {
+    await aksi()
     tutup()
-    return
+    showToast(pesanSukses)
+    await refresh()
+  } catch (error) {
+    const errorField = errorPerField(error)
+    if (Object.keys(errorField).length) errorForm.value = errorField
+    else showError(error)
+  } finally {
+    saving.value = false
   }
-
-  const berubah = ubahDataAdmin(item, data, ADMIN_AKTIF)
-
-  tutup()
-
-  showToast(
-    berubah
-      ? 'Data alumni berhasil diperbarui.'
-      : 'Tidak ada perubahan data.'
-  )
 }
 
-function hapus() {
-  if (!target.value) return
+const simpanTambah = data =>
+  simpan(() => alumniApi.create(data), 'Data alumni berhasil ditambahkan dan otomatis terverifikasi.')
+const simpanUbah = data =>
+  simpan(() => alumniApi.update(detail.value.id, data), 'Data alumni berhasil diperbarui.')
 
-  alumni.value = alumni.value.filter(
-    a => a.id !== target.value.id
-  )
-
-  tutup()
-
-  showToast('Data alumni berhasil dihapus.')
-}
-
-/* Keyboard dan lifecycle */
-
-function tekanTombol(e) {
-  if (e.key === 'Escape') {
+async function hapus() {
+  try {
+    await alumniApi.remove(target.value.id)
     tutup()
+    showToast('Data alumni berhasil dihapus.')
+    if (daftarAlumni.value.length === 1 && halaman.value > 1) halaman.value--
+    await refresh()
+  } catch (error) {
+    console.error(error)
+    showError(error)
   }
 }
 
-onMounted(() => {
-  window.addEventListener('storage', sinkron)
+/* Lifecycle */
+const tekanTombol = event => event.key === 'Escape' && tutup()
+
+onMounted(async () => {
   window.addEventListener('keydown', tekanTombol)
+  try { jurusanMap.value = await alumniApi.jurusan() } catch (error) { showError(error) }
+  refresh()
 })
 
-onBeforeUnmount(() => {
-  window.removeEventListener('storage', sinkron)
-  window.removeEventListener('keydown', tekanTombol)
-
-  clearTimeout(toastTimer)
-})
 </script>
-
 
 <template>
   <div class="page">
@@ -575,8 +210,8 @@ onBeforeUnmount(() => {
           <span class="stat__badge blue">Ringkasan Data Alumni</span>
         </div>
         <small class="stat__title">TOTAL ALUMNI TERDAFTAR</small>
-        <strong class="stat__value">{{ fmt(totalAlumni) }} <span>alumni</span></strong>
-        <small class="stat__foot">{{ terbaru }} alumni lulusan tahun {{ TAHUN_TERBARU }}</small>
+        <strong class="stat__value">{{ fmt(stats.total) }} <span>alumni</span></strong>
+        <small class="stat__foot">{{ stats.terbaru }} alumni lulusan tahun {{ stats.tahunTerbaru }}</small>
       </article>
 
       <article class="stat">
@@ -585,61 +220,57 @@ onBeforeUnmount(() => {
           <span class="stat__badge purple">Angkatan Terbaru</span>
         </div>
         <small class="stat__title">TAHUN KELULUSAN TERBARU</small>
-        <strong class="stat__value">{{ fmt(terbaru) }} <span>alumni</span></strong>
-        <small class="stat__foot">Lulusan tahun {{ TAHUN_TERBARU }}</small>
+        <strong class="stat__value">{{ fmt(stats.terbaru) }} <span>alumni</span></strong>
+        <small class="stat__foot">Lulusan tahun {{ stats.tahunTerbaru }}</small>
       </article>
 
       <article class="stat">
         <div class="stat__top">
           <span class="stat__icon orange"><i class="bi bi-hourglass-split"></i></span>
-          <span class="stat__badge orange">{{ persen(menunggu) }}%</span>
+          <span class="stat__badge orange">{{ stats.persenMenunggu }}%</span>
         </div>
         <small class="stat__title">MENUNGGU VERIFIKASI</small>
-        <strong class="stat__value">{{ fmt(menunggu) }} <span>alumni</span></strong>
-        <small class="stat__foot">Belum diperiksa admin · {{ perluPerbaikan }} perlu perbaikan</small>
+        <strong class="stat__value">{{ fmt(stats.menunggu) }} <span>alumni</span></strong>
+        <small class="stat__foot">Belum diperiksa admin · {{ stats.perluPerbaikan }} perlu perbaikan</small>
       </article>
 
       <article class="stat">
         <div class="stat__top">
           <span class="stat__icon green"><i class="bi bi-patch-check"></i></span>
-          <span class="stat__badge green">{{ persen(verified) }}%</span>
+          <span class="stat__badge green">{{ stats.persenTerverifikasi }}%</span>
         </div>
         <small class="stat__title">DATA TERVERIFIKASI</small>
-        <strong class="stat__value">{{ fmt(verified) }} <span>alumni</span></strong>
+        <strong class="stat__value">{{ fmt(stats.terverifikasi) }} <span>alumni</span></strong>
         <small class="stat__foot">Data alumni sudah terverifikasi</small>
       </article>
     </section>
 
     <section class="panel">
+      <div class="panel-heading">
+        <div class="panel-heading__title">
+          <span class="panel-heading__line"></span>
+          <h3>Daftar Alumni</h3>
+          <span class="panel-heading__badge">{{ fmt(stats.total) }} Alumni</span>
+        </div>
+      </div>
 
-  <!-- Judul Daftar Alumni -->
-  <div class="panel-heading">
-    <div class="panel-heading__title">
-      <span class="panel-heading__line"></span>
-      <h3>Daftar Alumni</h3>
-      <span class="panel-heading__badge">
-        {{ fmt(totalAlumni) }} Alumni
-      </span>
-    </div>
-  </div>
-
-  <div class="toolbar">
+      <div class="toolbar">
         <label class="search">
           <i class="bi bi-search"></i>
-          <input v-model="q" type="text" placeholder="Cari nama atau NISN alumni..." />
+          <input v-model="kataCari" type="text" placeholder="Cari nama atau NISN alumni..." />
         </label>
 
-        <select v-model="fJurusan" class="sel">
+        <select v-model="filterJurusan" class="sel">
           <option value="">Semua Jurusan</option>
-          <option v-for="k in jurusanKode" :key="k" :value="k">{{ k }}</option>
+          <option v-for="(nama, kode) in jurusanMap" :key="kode" :value="kode">{{ kode }}</option>
         </select>
 
-        <select v-model="fTahun" class="sel">
+        <select v-model="filterTahun" class="sel">
           <option value="">Semua Tahun</option>
-          <option v-for="t in tahunOptions" :key="t" :value="t">{{ t }}</option>
+          <option v-for="t in stats.tahunList" :key="t" :value="t">{{ t }}</option>
         </select>
 
-        <select v-model="fStatus" class="sel">
+        <select v-model="filterStatus" class="sel">
           <option value="">Semua Status</option>
           <option value="menunggu">Menunggu Verifikasi</option>
           <option value="terverifikasi">Terverifikasi</option>
@@ -676,32 +307,33 @@ onBeforeUnmount(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(a, i) in pagedRows" :key="a.id">
-              <td class="c muted">{{ nomorAwal + i + 1 }}</td>
-              <td class="nama">{{ a.nama }}</td>
-              <td class="mono">{{ a.nisn }}</td>
+            <tr v-for="(alumni, index) in daftarAlumni" :key="alumni.id">
+              <td class="c muted">{{ (meta.current_page - 1) * meta.per_page + index + 1 }}</td>
+              <td class="nama">{{ alumni.nama }}</td>
+              <td class="mono">{{ alumni.nisn }}</td>
               <td>
                 <div class="jur">
-                  <span class="kode">{{ a.jurusan }}</span>
-                  <span class="jur__nama">{{ jurusanMap[a.jurusan] }}</span>
+                  <span class="kode">{{ alumni.jurusan }}</span>
+                  <span class="jur__nama">{{ jurusanMap[alumni.jurusan] }}</span>
                 </div>
               </td>
-              <td class="c">{{ a.tahun }}</td>
-              <td>{{ a.telp }}</td>
+              <td class="c">{{ alumni.tahun }}</td>
+              <td>{{ alumni.telp }}</td>
               <td>
-                <span class="status" :class="a.statusVerifikasi">
-                  {{ a.statusVerifikasi === 'terverifikasi' ? 'Terverifikasi' : a.statusVerifikasi === 'perlu_perbaikan' ? 'Perlu Perbaikan' : 'Menunggu Verifikasi' }}
-                </span>
+                <span class="status" :class="alumni.statusVerifikasi">{{ alumni.statusLabel }}</span>
               </td>
               <td class="c">
                 <div class="aksi">
-                  <button class="ic ic--view" title="Lihat" @click="bukaDetail(a)"><i class="bi bi-eye"></i></button>
-                  <button class="ic ic--edit" title="Ubah" @click="bukaUbah(a)"><i class="bi bi-pencil"></i></button>
-                  <button class="ic ic--del" title="Hapus" @click="bukaHapus(a)"><i class="bi bi-trash"></i></button>
+                  <button class="ic ic--view" title="Lihat" @click="bukaDetail(alumni)"><i
+                      class="bi bi-eye"></i></button>
+                  <button class="ic ic--edit" title="Ubah" @click="bukaUbah(alumni)"><i
+                      class="bi bi-pencil"></i></button>
+                  <button class="ic ic--del" title="Hapus" @click="bukaHapus(alumni)"><i
+                      class="bi bi-trash"></i></button>
                 </div>
               </td>
             </tr>
-            <tr v-if="!pagedRows.length">
+            <tr v-if="!daftarAlumni.length">
               <td colspan="8" class="empty">Data alumni tidak ditemukan.</td>
             </tr>
           </tbody>
@@ -709,11 +341,15 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="foot">
-        <small>Menampilkan <b>{{ dari }}-{{ sampai }}</b> dari <b>{{ fmt(filtered.length) }}</b> alumni</small>
+        <small>Menampilkan <b>{{ meta.from ?? 0 }}-{{ meta.to ?? 0 }}</b> dari <b>{{ fmt(meta.total) }}</b>
+          alumni</small>
         <div class="pager">
-          <button class="pg" aria-label="Sebelumnya" :disabled="page === 1" @click="page--"><i class="bi bi-chevron-left"></i></button>
-          <button v-for="n in pages" :key="n" class="pg" :class="{ on: n === page }" @click="page = n">{{ n }}</button>
-          <button class="pg" aria-label="Berikutnya" :disabled="page === pages" @click="page++"><i class="bi bi-chevron-right"></i></button>
+          <button class="pg" aria-label="Sebelumnya" :disabled="halaman === 1" @click="halaman--"><i
+              class="bi bi-chevron-left"></i></button>
+          <button v-for="nomor in meta.last_page" :key="nomor" class="pg" :class="{ on: nomor === halaman }"
+            @click="halaman = nomor">{{ nomor }}</button>
+          <button class="pg" aria-label="Berikutnya" :disabled="halaman === meta.last_page" @click="halaman++"><i
+              class="bi bi-chevron-right"></i></button>
         </div>
       </div>
     </section>
@@ -722,13 +358,11 @@ onBeforeUnmount(() => {
     <div v-if="modal === 'detail' && detail" class="overlay" @click.self="tutup">
       <div class="modal modal--detail">
         <header class="dm-head">
-          <span class="dm-avatar">{{ inisial(detail.nama) }}</span>
+          <span class="dm-avatar">{{ detail.inisial }}</span>
           <div class="dm-identitas">
             <div class="dm-identitas__atas">
               <h3>{{ detail.nama }}</h3>
-              <span class="status status--dot" :class="detail.statusVerifikasi">
-                {{ STATUS[detail.statusVerifikasi].label }}
-              </span>
+              <span class="status status--dot" :class="detail.statusVerifikasi">{{ detail.statusLabel }}</span>
             </div>
           </div>
           <button class="m-close" aria-label="Tutup" @click="tutup"><i class="bi bi-x-lg"></i></button>
@@ -740,11 +374,11 @@ onBeforeUnmount(() => {
             <div v-if="detail.perubahan.length" class="changes">
               <h4>Perubahan yang perlu diperiksa</h4>
               <ul>
-                <li v-for="p in detail.perubahan" :key="p.field">
-                  <span>{{ LABEL_FIELD[p.field] }}</span>
-                  <del>{{ tampilNilai(p.field, p.dari) }}</del>
+                <li v-for="item in detail.perubahan" :key="item.field">
+                  <span>{{ item.label }}</span>
+                  <del>{{ item.dari || '(kosong)' }}</del>
                   <i class="bi bi-arrow-right"></i>
-                  <b>{{ tampilNilai(p.field, p.menjadi) }}</b>
+                  <b>{{ item.menjadi || '(kosong)' }}</b>
                 </li>
               </ul>
             </div>
@@ -756,27 +390,35 @@ onBeforeUnmount(() => {
               </p>
 
               <div class="data">
-                <component
-                  :is="detail.statusVerifikasi === 'menunggu' ? 'label' : 'div'"
-                  v-for="b in barisIdentitas"
-                  :key="b.field"
-                  class="data__baris"
-                  :class="{ changed: diubah(b.field), checked: cocok.includes(b.field) }"
-                >
-                  <span class="data__label">{{ b.label }}</span>
-                  <span class="data__isi">{{ b.isi }}</span>
+                <component :is="detail.statusVerifikasi === 'menunggu' ? 'label' : 'div'"
+                  v-for="baris in detail.dataUtama" :key="baris.field" class="data__baris"
+                  :class="{ changed: diubah(baris.field), checked: cocok.includes(baris.field) }">
+                  <span class="data__label">{{ baris.label }}</span>
+                  <span class="data__isi">{{ baris.isi }}</span>
                   <span v-if="detail.statusVerifikasi === 'menunggu'" class="data__cek">
-                    <input v-model="cocok" type="checkbox" :value="b.field" /> Sesuai
+                    <input v-model="cocok" type="checkbox" :value="baris.field" /> Sesuai
                   </span>
                 </component>
 
+                <div class="data__baris" :class="{ changed: diubah('nisn') }">
+                  <span class="data__label">NISN</span>
+                  <span class="data__isi">{{ detail.nisn || '-' }}</span>
+                </div>
                 <div class="data__baris" :class="{ changed: diubah('telp') }">
                   <span class="data__label">No. Telepon</span>
                   <span class="data__isi">{{ detail.telp || '-' }}</span>
                 </div>
+                <div class="data__baris" :class="{ changed: diubah('jurusan') }">
+                  <span class="data__label">Jurusan</span>
+                  <span class="data__isi">{{ detail.jurusan ? `${detail.jurusan}  ( ${jurusanMap[detail.jurusan] ?? detail.jurusan} )` : '-' }}</span>
+                </div>
                 <div class="data__baris" :class="{ changed: diubah('alamat') }">
                   <span class="data__label">Alamat</span>
                   <span class="data__isi">{{ detail.alamat || '-' }}</span>
+                </div>
+                <div class="data__baris" :class="{ changed: diubah('tahun') }">
+                  <span class="data__label">Tahun Lulus</span>
+                  <span class="data__isi">{{ detail.tahun || '-' }}</span>
                 </div>
               </div>
             </section>
@@ -784,10 +426,10 @@ onBeforeUnmount(() => {
             <section>
               <h4 class="dm-judul">Riwayat</h4>
               <ol v-if="detail.riwayat.length" class="history">
-                <li v-for="(r, i) in [...detail.riwayat].reverse()" :key="i">
-                  <div><b>{{ r.aksi }}</b> oleh {{ r.oleh }}</div>
-                  <time>{{ fmtWaktu(r.waktu) }}</time>
-                  <p v-if="r.alasan">{{ r.alasan }}</p>
+                <li v-for="(catatan, urutan) in [...detail.riwayat].reverse()" :key="urutan">
+                  <div><b>{{ catatan.aksi }}</b> oleh {{ catatan.oleh }}</div>
+                  <time>{{ catatan.waktuTeks }}</time>
+                  <p v-if="catatan.alasan">{{ catatan.alasan }}</p>
                 </li>
               </ol>
               <p v-else class="hint">Belum ada riwayat.</p>
@@ -801,24 +443,19 @@ onBeforeUnmount(() => {
 
               <template v-if="detail.statusVerifikasi === 'menunggu'">
                 <p class="kartu__teks">
-                  <b>{{ cocok.length }} dari {{ DATA_UTAMA.length }}</b> data utama sudah dicocokkan.
+                  <b>{{ cocok.length }} dari {{ detail.dataUtama.length }}</b> data utama sudah dicocokkan.
                 </p>
                 <div class="progres">
-                  <span :style="{ width: (cocok.length / DATA_UTAMA.length) * 100 + '%' }"></span>
+                  <span :style="{ width: (cocok.length / detail.dataUtama.length) * 100 + '%' }"></span>
                 </div>
               </template>
-              <p
-                v-else-if="detail.statusVerifikasi === 'terverifikasi' && detail.sumberData === 'admin'"
-                class="kartu__teks"
-              >
+              <p v-else-if="detail.statusVerifikasi === 'terverifikasi' && detail.sumberData === 'admin'"
+                class="kartu__teks">
                 Data diisi oleh admin, sehingga otomatis terverifikasi.
               </p>
-              <p
-                v-else-if="detail.statusVerifikasi === 'terverifikasi' && detail.verifikasi"
-                class="kartu__teks"
-              >
+              <p v-else-if="detail.statusVerifikasi === 'terverifikasi' && detail.verifikasi" class="kartu__teks">
                 Diverifikasi oleh <b>{{ detail.verifikasi.oleh }}</b> pada
-                {{ fmtWaktu(detail.verifikasi.waktu) }}.
+                {{ detail.verifikasi.waktuTeks }}.
               </p>
               <p v-else-if="detail.statusVerifikasi === 'terverifikasi'" class="kartu__teks">
                 Data sudah terverifikasi. Tanggal dan nama admin belum tercatat pada data lama ini.
@@ -829,40 +466,30 @@ onBeforeUnmount(() => {
                 <b>Catatan perbaikan</b>
                 <p>{{ detail.catatanPerbaikan }}</p>
                 <small v-if="detail.perbaikan">
-                  Diminta oleh {{ detail.perbaikan.oleh }} pada {{ fmtWaktu(detail.perbaikan.waktu) }}
+                  Diminta oleh {{ detail.perbaikan.oleh }} pada {{ detail.perbaikan.waktuTeks }}
                 </small>
               </div>
 
               <form v-if="formAlasan" class="reason" @submit.prevent="kirimAlasan">
                 <label for="alasan">Data apa yang harus diperbaiki?</label>
-                <textarea
-                  id="alasan"
-                  v-model="alasan"
-                  rows="3"
+                <textarea id="alasan" v-model="alasan" rows="3"
                   placeholder="Contoh: Tahun lulus tidak sesuai dengan data sekolah. Silakan perbaiki menjadi 2025."
-                  @input="errorAlasan = ''"
-                ></textarea>
+                  @input="errorAlasan = ''"></textarea>
                 <em v-if="errorAlasan" class="err">{{ errorAlasan }}</em>
-                <button type="submit" class="btn btn--primary">Kirim Permintaan Perbaikan</button>
+                <button type="submit" class="btn btn--primary" :disabled="saving">Kirim Permintaan Perbaikan</button>
                 <button type="button" class="btn btn--ghost" @click="resetPemeriksaan">Kembali</button>
               </form>
 
               <div v-else-if="detail.statusVerifikasi === 'menunggu'" class="verify-actions">
-                <button
-                  class="btn btn--success"
-                  :disabled="!semuaCocok"
-                  :title="semuaCocok ? '' : 'Centang semua data utama terlebih dahulu'"
-                  @click="verifikasi"
-                >
+                <button class="btn btn--success" :disabled="!semuaCocok || saving"
+                  :title="semuaCocok ? '' : 'Centang semua data utama terlebih dahulu'" @click="verifikasi">
                   <i class="bi bi-check2"></i> Verifikasi Data
                 </button>
                 <button class="btn btn--warning" @click="bukaAlasan">Minta Perbaikan</button>
               </div>
 
-              <div
-                v-else-if="detail.statusVerifikasi === 'terverifikasi' && detail.sumberData === 'alumni'"
-                class="verify-actions"
-              >
+              <div v-else-if="detail.statusVerifikasi === 'terverifikasi' && detail.sumberData === 'alumni'"
+                class="verify-actions">
                 <button class="btn btn--warning" @click="bukaAlasan">Minta Perbaikan</button>
               </div>
             </section>
@@ -875,11 +502,11 @@ onBeforeUnmount(() => {
                   <span class="file__icon"><i class="bi bi-file-earmark-pdf-fill"></i></span>
                   <div class="file__info">
                     <b>{{ detail.cv.nama }}</b>
-                    <small>{{ formatBerkas(detail.cv.nama) }} · {{ detail.cv.ukuran }}</small>
+                    <small>{{ detail.cv.ekstensi }} · {{ detail.cv.ukuran }}</small>
                   </div>
                 </div>
                 <div class="file__aksi">
-                  <button v-if="bisaDilihat(detail.cv)" class="btn btn--ghost btn--sm" @click="lihatBerkas(detail.cv)">
+                  <button v-if="detail.cv.bisaDilihat" class="btn btn--ghost btn--sm" @click="lihatBerkas(detail.cv)">
                     <i class="bi bi-eye"></i> Lihat
                   </button>
                   <button class="btn btn--ghost btn--sm" @click="unduh(detail.cv)">
@@ -893,7 +520,7 @@ onBeforeUnmount(() => {
         </div>
 
         <footer class="m-foot">
-          <small>Terakhir diperbarui {{ fmtTanggal(detail.diperbarui) }}</small>
+          <small>Terakhir diperbarui {{ detail.diperbaruiTeks }}</small>
           <div class="m-foot__act">
             <button class="btn btn--ghost" @click="tutup">Tutup</button>
           </div>
@@ -902,35 +529,20 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- TAMBAH -->
-    <CreateAlumni
-      v-if="modal === 'tambah'"
-      :daftar-alumni="alumni"
-      :jurusan-map="jurusanMap"
-      :berkas-sesi="berkasSesi"
-      :format-tanggal="fmtTanggal"
-      @simpan="simpanTambah"
-      @tutup="tutup"
-    />
+    <CreateAlumni v-if="modal === 'tambah'" :jurusan-map="jurusanMap" :saving="saving" :error-server="errorForm"
+      @simpan="simpanTambah" @tutup="tutup" />
 
     <!-- EDIT -->
-    <EditAlumni
-      v-if="modal === 'ubah' && detail"
-      :data-alumni="detail"
-      :daftar-alumni="alumni"
-      :jurusan-map="jurusanMap"
-      :berkas-sesi="berkasSesi"
-      :format-tanggal="fmtTanggal"
-      @simpan="simpanUbah"
-      @batal="tutup"
-      @tutup="tutup"
-    />
+    <EditAlumni v-if="modal === 'ubah' && detail" :data-alumni="detail" :jurusan-map="jurusanMap" :saving="saving"
+      :error-server="errorForm" @simpan="simpanUbah" @batal="tutup" @tutup="tutup" />
 
     <!-- HAPUS -->
     <div v-if="modal === 'hapus'" class="overlay" @click.self="tutup">
       <div class="modal modal--sm">
         <div class="m-body">
           <h3 class="plain">Hapus Data Alumni?</h3>
-          <p class="confirm">Data <b>{{ target.nama }}</b> beserta dokumennya akan dihapus dan tidak bisa dikembalikan.</p>
+          <p class="confirm">Data <b>{{ target.nama }}</b> beserta dokumennya akan dihapus dan tidak bisa dikembalikan.
+          </p>
         </div>
         <footer class="m-foot m-foot--end">
           <button class="btn btn--ghost" @click="tutup">Batal</button>
@@ -938,8 +550,6 @@ onBeforeUnmount(() => {
         </footer>
       </div>
     </div>
-
-    <div v-if="toast" class="toast">{{ toast }}</div>
   </div>
 </template>
 

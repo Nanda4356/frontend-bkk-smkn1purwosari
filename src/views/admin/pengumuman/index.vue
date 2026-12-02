@@ -1,116 +1,90 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
+import Api from '../../../api'
+import { useToast } from '@/composables/useToast'
 import CreatePengumuman from './create.vue'
 import EditPengumuman from './edit.vue'
 
-const STORAGE_KEY = 'bkk-pengumuman-v1'
+const ENDPOINT = '/admin/pengumuman'
 
 const statusList = ['Dipublikasikan', 'Draft', 'Diarsipkan']
-const statusClass = {
-  Dipublikasikan: 'ok',
-  Draft: 'draft',
-  Diarsipkan: 'arsip',
-}
+const statusClass = { Dipublikasikan: 'ok', Draft: 'draft', Diarsipkan: 'arsip' }
 
 const sasaranList = ['Semua Pengguna', 'Alumni', 'Perusahaan']
-const sasaranClass = {
-  'Semua Pengguna': 'semua',
-  Alumni: 'alumni',
-  Perusahaan: 'pt',
-}
+const sasaranClass = { 'Semua Pengguna': 'semua', Alumni: 'alumni', Perusahaan: 'pt' }
 
-/* ---------- data awal ---------- */
-const seed = [
-  {
-    id: 1,
-    judul: 'Jadwal Job Fair SMKN 1 Purwosari 2026',
-    isi: 'Pelaksanaan bursa kerja akbar di aula utama SMKN 1 Purwosari akan digelar pada 12 Desember 2026 pukul 08.00 WIB. Sebanyak 25 perusahaan mitra akan membuka stan dan wawancara langsung.\nAlumni diharapkan membawa CV, ijazah, dan pas foto terbaru. Pendaftaran peserta dibuka melalui akun BKK masing-masing.',
-    sasaran: 'Semua Pengguna',
-    tanggal: '2026-11-24',
-    status: 'Dipublikasikan',
-    diperbarui: '2026-11-24',
-  },
-  {
-    id: 2,
-    judul: 'Verifikasi Berkas Lamaran PT Astra Honda Motor',
-    isi: 'Daftar kandidat yang lolos tahap seleksi berkas administrasi PT Astra Honda Motor telah diumumkan. Alumni yang namanya tercantum diwajibkan melakukan konfirmasi kehadiran paling lambat 3 hari setelah pengumuman ini terbit.\nInformasi jadwal tes tertulis akan dikirim melalui email terdaftar.',
-    sasaran: 'Alumni',
-    tanggal: '2026-11-22',
-    status: 'Dipublikasikan',
-    diperbarui: '2026-11-22',
-  },
-  {
-    id: 3,
-    judul: 'Panduan Pengisian Kuota Magang & Rekrutmen Mitra DUDI',
-    isi: 'Petunjuk teknis pengajuan kuota magang serta publikasi lowongan kerja bagi perusahaan mitra DUDI melalui sistem BKK.\nPerusahaan diminta melengkapi profil, mengunggah dokumen kerja sama, lalu mengajukan kuota melalui menu Lowongan Kerja.',
-    sasaran: 'Perusahaan',
-    tanggal: '2026-11-20',
-    status: 'Dipublikasikan',
-    diperbarui: '2026-11-21',
-  },
-  {
-    id: 4,
-    judul: 'Sosialisasi Penyaluran Tenaga Kerja Luar Negeri (Jepang)',
-    isi: 'Informasi pembekalan bahasa dan tata cara pendaftaran program magang kerja ke Jepang bagi alumni SMKN 1 Purwosari.\nSyarat utama: usia maksimal 25 tahun, sehat jasmani, dan bersedia mengikuti pelatihan bahasa Jepang selama 3 bulan.',
-    sasaran: 'Alumni',
-    tanggal: '2026-11-18',
-    status: 'Draft',
-    diperbarui: '2026-11-18',
-  },
-  {
-    id: 5,
-    judul: 'Penutupan Registrasi Akun Alumni Angkatan 2025',
-    isi: 'Batas akhir pemutakhiran biodata alumni untuk data tracer study telah berakhir pada 10 November 2026.\nAlumni yang belum melengkapi data dapat menghubungi admin BKK untuk pembukaan kembali akses.',
-    sasaran: 'Semua Pengguna',
-    tanggal: '2026-11-10',
-    status: 'Diarsipkan',
-    diperbarui: '2026-11-11',
-  },
-]
-
-function load() {
-  try {
-    const r = localStorage.getItem(STORAGE_KEY)
-    if (r) return JSON.parse(r)
-  } catch (e) {}
-  return JSON.parse(JSON.stringify(seed))
-}
-
-const list = ref(load())
-
-watch(
-  list,
-  (v) => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(v))
-    } catch (e) {}
-  },
-  { deep: true },
-)
+/* ---------- pemetaan nilai database <-> tampilan ---------- */
+const STATUS_KE_LABEL = { draft: 'Draft', dipublikasikan: 'Dipublikasikan', diarsipkan: 'Diarsipkan' }
+const LABEL_KE_STATUS = { Draft: 'draft', Dipublikasikan: 'dipublikasikan', Diarsipkan: 'diarsipkan' }
+const TARGET_KE_LABEL = { semua: 'Semua Pengguna', alumni: 'Alumni', perusahaan: 'Perusahaan' }
+const LABEL_KE_TARGET = { 'Semua Pengguna': 'semua', Alumni: 'alumni', Perusahaan: 'perusahaan' }
 
 /* ---------- util ---------- */
 const BULAN_S = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 const BULAN_L = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 
 function tglPendek(iso) {
+  if (!iso) return '-'
   const [y, m, d] = iso.split('-')
   return `${d} ${BULAN_S[Number(m) - 1]} ${y}`
 }
-
 function tglPanjang(iso) {
   if (!iso) return '-'
   const [y, m, d] = iso.split('-')
   return `${Number(d)} ${BULAN_L[Number(m) - 1]} ${y}`
 }
-
 function today() {
   const d = new Date()
   const p = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
+const ringkas = (isi) => (isi || '').split('\n')[0]
 
-// ringkasan satu baris untuk tabel (diambil dari awal isi pengumuman)
-const ringkas = (isi) => isi.split('\n')[0]
+/* ---------- toast ---------- */
+const toast = useToast()
+const showToast = (pesan) => toast.success('Berhasil', pesan)
+const showError = (error) => toast.error('Gagal', pesanError(error))
+
+function pesanError(error) {
+  const data = error.response?.data
+  return data?.errors ? Object.values(data.errors)[0][0] : data?.message || 'Terjadi kesalahan.'
+}
+
+/* ---------- data dari server ---------- */
+const list = ref([])
+const saving = ref(false)
+
+// Bentuk data Laravel -> bentuk yang dipakai template
+const dariApi = (p) => ({
+  id: p.id,
+  judul: p.judul,
+  isi: p.isi ?? '',
+  sasaran: TARGET_KE_LABEL[p.target_pengguna] ?? 'Semua Pengguna',
+  status: STATUS_KE_LABEL[p.status] ?? 'Draft',
+  tanggal: String(p.tanggal_publikasi ?? p.created_at ?? '').slice(0, 10),
+  diperbarui: String(p.updated_at ?? '').slice(0, 10),
+})
+
+// Bentuk data form -> kolom database
+const keApi = (data) => ({
+  judul: data.judul,
+  isi: data.isi,
+  target_pengguna: LABEL_KE_TARGET[data.sasaran] ?? 'semua',
+  status: LABEL_KE_STATUS[data.status] ?? 'draft',
+})
+
+async function fetchDataPengumuman() {
+  try {
+    const response = await Api.get(ENDPOINT)
+    const data = response.data.data || response.data
+    list.value = data.map(dariApi)
+  } catch (error) {
+    console.error('Error fetching pengumuman:', error)
+    showError(error)
+  }
+}
+
+onMounted(fetchDataPengumuman)
 
 /* ---------- statistik ---------- */
 const hitung = (status) => list.value.filter((p) => p.status === status).length
@@ -163,9 +137,7 @@ const dari = computed(() => (tersaring.value.length ? nomorAwal.value + 1 : 0))
 const sampai = computed(() => nomorAwal.value + rows.value.length)
 
 watch([q, fStatus, fSasaran, urutan], () => (page.value = 1))
-watch(pages, (n) => {
-  if (page.value > n) page.value = n
-})
+watch(pages, (n) => { if (page.value > n) page.value = n })
 
 function pilihUrutan(v) {
   urutan.value = v
@@ -180,66 +152,59 @@ const paragraf = computed(() => (detail.value ? detail.value.isi.split('\n').fil
 const target = ref(null)
 const dataUbah = ref(null)
 
-function bukaDetail(p) {
-  detailId.value = p.id
-  modal.value = 'detail'
+function bukaDetail(p) { detailId.value = p.id; modal.value = 'detail' }
+function bukaTambah() { modal.value = 'tambah' }
+function bukaUbah(p) { dataUbah.value = p; modal.value = 'ubah' }
+function bukaHapus(p) { target.value = p; modal.value = 'hapus' }
+function tutup() { modal.value = null }
+
+/* ---------- simpan, ubah, hapus (ke API) ---------- */
+async function jalankan(aksi, pesanSukses) {
+  if (saving.value) return false
+  saving.value = true
+  try {
+    await aksi()
+    showToast(pesanSukses)
+    await fetchDataPengumuman()
+    return true
+  } catch (error) {
+    showError(error)
+    return false
+  } finally {
+    saving.value = false
+  }
 }
 
-function bukaTambah() {
-  modal.value = 'tambah'
+async function simpanTambah(data) {
+  const ok = await jalankan(() => Api.post(ENDPOINT, keApi(data)), 'Pengumuman berhasil ditambahkan.')
+  if (ok) {
+    q.value = ''
+    fStatus.value = ''
+    fSasaran.value = ''
+    page.value = 1
+    tutup()
+  }
 }
 
-function bukaUbah(p) {
-  dataUbah.value = p
-  modal.value = 'ubah'
+async function simpanUbah(data) {
+  const ok = await jalankan(() => Api.put(`${ENDPOINT}/${data.id}`, keApi(data)), 'Pengumuman berhasil diperbarui.')
+  if (ok) tutup()
 }
 
-function bukaHapus(p) {
-  target.value = p
-  modal.value = 'hapus'
-}
-
-function tutup() {
-  modal.value = null
-}
-
-function simpanTambah(data) {
-  list.value.push({ ...data, id: Date.now(), diperbarui: today() })
-  q.value = ''
-  fStatus.value = ''
-  fSasaran.value = ''
-  page.value = 1
-  tutup()
-}
-
-function simpanUbah(data) {
-  const i = list.value.findIndex((p) => p.id === data.id)
-  if (i !== -1) list.value[i] = { ...data, diperbarui: today() }
-  tutup()
-}
-
-function hapus() {
-  list.value = list.value.filter((p) => p.id !== target.value.id)
-  tutup()
+async function hapus() {
+  if (!target.value) return
+  const ok = await jalankan(() => Api.delete(`${ENDPOINT}/${target.value.id}`), 'Pengumuman berhasil dihapus.')
+  if (ok) tutup()
 }
 
 /* ---------- publikasikan ---------- */
-const toast = ref('')
-let toastTimer
-
-function showToast(t) {
-  toast.value = t
-  clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => (toast.value = ''), 2600)
-}
-
-function publikasikan(p) {
+async function publikasikan(p) {
   if (p.status === 'Dipublikasikan') return
   if (!window.confirm(`Publikasikan pengumuman "${p.judul}"?`)) return
-  p.status = 'Dipublikasikan'
-  p.tanggal = today()
-  p.diperbarui = today()
-  showToast('Pengumuman berhasil dipublikasikan.')
+  await jalankan(
+    () => Api.put(`${ENDPOINT}/${p.id}`, keApi({ ...p, status: 'Dipublikasikan' })),
+    'Pengumuman berhasil dipublikasikan.'
+  )
 }
 </script>
 
@@ -255,12 +220,12 @@ function publikasikan(p) {
         </div>
       </div>
 
-    <nav class="crumb">
-  <i class="bi bi-house-door"></i>
-  <RouterLink to="/admin">Dashboard</RouterLink>
-  <span>/</span>
-  <b>Pengumuman</b>
-</nav>
+      <nav class="crumb">
+        <i class="bi bi-house-door"></i>
+        <RouterLink to="/admin">Dashboard</RouterLink>
+        <span>/</span>
+        <b>Pengumuman</b>
+      </nav>
     </header>
 
     <!-- statistik -->
@@ -419,7 +384,8 @@ function publikasikan(p) {
 
         <footer class="m-foot">
           <button class="btn btn--ghost" @click="tutup">Tutup</button>
-          <button v-if="detail.status !== 'Dipublikasikan'" class="btn btn--primary" @click="publikasikan(detail)">
+          <button v-if="detail.status !== 'Dipublikasikan'" class="btn btn--primary" :disabled="saving"
+            @click="publikasikan(detail)">
             <i class="bi bi-send"></i> Publikasikan
           </button>
         </footer>
@@ -427,27 +393,15 @@ function publikasikan(p) {
     </div>
 
     <!-- ========== TAMBAH ========== -->
-    <CreatePengumuman
-      v-if="modal === 'tambah'"
-      :daftar-status="statusList"
-      :daftar-sasaran="sasaranList"
-      @simpan="simpanTambah"
-      @batal="tutup"
-    />
+    <CreatePengumuman v-if="modal === 'tambah'" :daftar-status="statusList" :daftar-sasaran="sasaranList"
+      :saving="saving" @simpan="simpanTambah" @batal="tutup" />
 
     <!-- ========== EDIT ========== -->
-    <EditPengumuman
-      v-if="modal === 'ubah'"
-      :data-pengumuman="dataUbah"
-      :daftar-status="statusList"
-      :daftar-sasaran="sasaranList"
-      :format-tanggal="tglPanjang"
-      @simpan="simpanUbah"
-      @batal="tutup"
-    />
+    <EditPengumuman v-if="modal === 'ubah' && dataUbah" :data-pengumuman="dataUbah" :daftar-status="statusList"
+      :daftar-sasaran="sasaranList" :format-tanggal="tglPanjang" :saving="saving" @simpan="simpanUbah" @batal="tutup" />
 
     <!-- ========== MODAL HAPUS ========== -->
-    <div v-if="modal === 'hapus'" class="overlay" @click.self="tutup">
+    <div v-if="modal === 'hapus' && target" class="overlay" @click.self="tutup">
       <div class="modal modal--sm">
         <div class="m-body">
           <h3 class="plain">Hapus Pengumuman?</h3>
@@ -457,16 +411,19 @@ function publikasikan(p) {
         </div>
         <footer class="m-foot">
           <button class="btn btn--ghost" @click="tutup">Batal</button>
-          <button class="btn btn--danger" @click="hapus">Hapus</button>
+          <button class="btn btn--danger" :disabled="saving" @click="hapus">Hapus</button>
         </footer>
       </div>
     </div>
-
-    <div v-if="toast" class="toast">{{ toast }}</div>
   </div>
 </template>
 
 <style scoped>
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .page {
   display: flex;
   flex-direction: column;
@@ -1172,7 +1129,7 @@ tbody tr:hover {
   padding: 16px 22px;
 }
 
-.m-body > * {
+.m-body>* {
   flex-shrink: 0;
 }
 
@@ -1224,12 +1181,12 @@ tbody tr:hover {
   background: #f8fafc;
 }
 
-.info > div {
+.info>div {
   min-width: 0;
   padding: 10px 12px;
 }
 
-.info > div + div {
+.info>div+div {
   border-left: 1px solid #e5eaf3;
 }
 
@@ -1264,7 +1221,7 @@ tbody tr:hover {
   overflow-wrap: anywhere;
 }
 
-.desc + .desc {
+.desc+.desc {
   margin-top: 8px;
 }
 
@@ -1290,12 +1247,13 @@ tbody tr:hover {
 }
 
 @media (max-width: 560px) {
+
   .stats,
   .info {
     grid-template-columns: 1fr;
   }
 
-  .info > div + div {
+  .info>div+div {
     border-left: 0;
     border-top: 1px solid #e5eaf3;
   }

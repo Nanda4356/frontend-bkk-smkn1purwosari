@@ -1,61 +1,51 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 
 const props = defineProps({
   dataPerusahaan: { type: Object, required: true },
-  formatTanggal: { type: Function, required: true }
+  formatTanggal: { type: Function, required: true },
+  saving: { type: Boolean, default: false },
+  errorServer: { type: Object, default: () => ({}) }
 })
-
 const emit = defineEmits(['simpan', 'tutup'])
 
-// Salinan data, agar data asli tidak berubah sebelum disimpan.
-// Data lama belum punya PIC, jadi diberi nilai kosong.
+// Nilai '-' dari halaman utama berarti kosong.
+const bersih = nilai => (nilai === '-' ? '' : nilai ?? '')
+
 const form = ref({
-  pic: '',
-  jabatanPic: '',
-  ...JSON.parse(JSON.stringify(props.dataPerusahaan))
+  id: props.dataPerusahaan.id,
+  nama: props.dataPerusahaan.nama,
+  bidang: bersih(props.dataPerusahaan.bidang),
+  email: bersih(props.dataPerusahaan.email),
+  telp: bersih(props.dataPerusahaan.telp),
+  alamat: bersih(props.dataPerusahaan.alamat)
 })
 const errors = ref({})
 
-const tipeOptions = ['Full Time', 'Part Time', 'Kontrak', 'Magang']
-
-function today() {
-  const d = new Date()
-  const p = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
-}
-/* ---------- lowongan ---------- */
-function tambahLowongan() {
-  form.value.lowongan.push({ id: Date.now(), posisi: '', tipe: 'Full Time', batas: today(), pelamar: 0, status: 'Aktif' })
-}
-function hapusLowongan(i) {
-  form.value.lowongan.splice(i, 1)
-}
+watch(() => props.errorServer, nilai => (errors.value = { ...errors.value, ...nilai }))
 
 function validasi() {
   const e = {}
   const f = form.value
   if (!f.nama.trim()) e.nama = 'Nama perusahaan wajib diisi'
   if (!f.bidang.trim()) e.bidang = 'Bidang usaha wajib diisi'
-  if (!/^\d{4}$/.test(String(f.sejak))) e.sejak = 'Isi tahun, contoh 2024'
   if (!/^\S+@\S+\.\S+$/.test(f.email)) e.email = 'Format email tidak valid'
   if (f.telp.replace(/\D/g, '').length < 8) e.telp = 'No. telepon minimal 8 digit'
-  if (!f.pic.trim()) e.pic = 'Nama PIC wajib diisi'
-  if (!f.jabatanPic.trim()) e.jabatanPic = 'Jabatan PIC wajib diisi'
   if (!f.alamat.trim()) e.alamat = 'Alamat wajib diisi'
-  if (f.lowongan.some((l) => !l.posisi.trim())) e.lowongan = 'Nama posisi lowongan wajib diisi'
   errors.value = e
   return Object.keys(e).length === 0
 }
 
 function simpan() {
-  if (!validasi()) return
-  const data = JSON.parse(JSON.stringify(form.value))
-  data.nama = data.nama.trim()
-  data.pic = data.pic.trim()
-  data.jabatanPic = data.jabatanPic.trim()
-  data.lowongan = data.lowongan.map((l) => ({ ...l, pelamar: Number(l.pelamar) || 0 }))
-  emit('simpan', data)
+  if (props.saving || !validasi()) return
+  emit('simpan', {
+    id: form.value.id,
+    nama: form.value.nama.trim(),
+    bidang: form.value.bidang.trim(),
+    email: form.value.email.trim(),
+    telp: form.value.telp.trim(),
+    alamat: form.value.alamat.trim()
+  })
 }
 </script>
 
@@ -66,7 +56,7 @@ function simpan() {
         <span class="m-head__icon"><i class="bi bi-building"></i></span>
         <div class="m-head__text">
           <h3>Edit Data Perusahaan</h3>
-          <p>Perbarui profil kemitraan dan lowongan kerja</p>
+          <p>Perbarui profil dan kontak perusahaan</p>
         </div>
         <button type="button" class="m-close" aria-label="Tutup" @click="emit('tutup')"><i class="bi bi-x-lg"></i></button>
       </header>
@@ -83,20 +73,6 @@ function simpan() {
           <input v-model="form.bidang" placeholder="Industri Manufaktur Otomotif" />
           <em v-if="errors.bidang">{{ errors.bidang }}</em>
         </label>
-        <div class="grid2">
-          <label class="field">
-            <span>Mitra Sejak (Tahun)</span>
-            <input v-model="form.sejak" maxlength="4" placeholder="2024" />
-            <em v-if="errors.sejak">{{ errors.sejak }}</em>
-          </label>
-          <label class="field">
-            <span>Status Kemitraan</span>
-            <select v-model="form.mitra">
-              <option>Mitra Aktif</option>
-              <option>Mitra Nonaktif</option>
-            </select>
-          </label>
-        </div>
 
         <div class="sec-title"><span>Informasi Kontak &amp; Alamat</span></div>
         <div class="grid2">
@@ -111,69 +87,20 @@ function simpan() {
             <em v-if="errors.telp">{{ errors.telp }}</em>
           </label>
         </div>
-        <div class="grid2">
-          <label class="field">
-            <span>Nama PIC Perusahaan</span>
-            <input v-model="form.pic" placeholder="Nama penanggung jawab" />
-            <em v-if="errors.pic">{{ errors.pic }}</em>
-          </label>
-          <label class="field">
-            <span>Jabatan PIC</span>
-            <input v-model="form.jabatanPic" placeholder="Contoh: HRD atau Manager HRD" />
-            <em v-if="errors.jabatanPic">{{ errors.jabatanPic }}</em>
-          </label>
-        </div>
         <label class="field">
           <span>Alamat Kantor Pusat</span>
           <textarea v-model="form.alamat" rows="2" placeholder="Jl. Laksda Yos Sudarso, Sunter I, ..."></textarea>
           <em v-if="errors.alamat">{{ errors.alamat }}</em>
         </label>
-
-        <div class="sec-title">
-          <span>Daftar Lowongan Pekerjaan</span>
-          <button type="button" class="btn-mini" @click="tambahLowongan"><i class="bi bi-plus-lg"></i> Tambah Posisi</button>
-        </div>
-        <em v-if="errors.lowongan" class="err">{{ errors.lowongan }}</em>
-
-        <div v-for="(l, i) in form.lowongan" :key="l.id" class="lw">
-          <div class="lw__row">
-            <input v-model="l.posisi" class="lw__posisi" placeholder="Nama posisi, mis. Operator Produksi" />
-            <button type="button" class="lw__del" title="Hapus posisi" @click="hapusLowongan(i)">
-              <i class="bi bi-trash"></i>
-            </button>
-          </div>
-          <div class="lw__grid">
-            <label class="field">
-              <span>Tipe</span>
-              <select v-model="l.tipe">
-                <option v-for="t in tipeOptions" :key="t">{{ t }}</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Batas Pendaftaran</span>
-              <input v-model="l.batas" type="date" />
-            </label>
-            <label class="field">
-              <span>Pelamar</span>
-              <input v-model="l.pelamar" type="number" min="0" />
-            </label>
-            <label class="field">
-              <span>Status</span>
-              <select v-model="l.status">
-                <option>Aktif</option>
-                <option>Ditutup</option>
-              </select>
-            </label>
-          </div>
-        </div>
-        <p v-if="!form.lowongan.length" class="hint">Belum ada lowongan. Klik “Tambah Posisi” untuk menambahkan.</p>
       </div>
 
       <footer class="m-foot">
-        <small>Terdaftar: {{ formatTanggal(form.terdaftar) }} · Diperbarui: {{ formatTanggal(form.diperbarui) }}</small>
+        <small>Terdaftar: {{ formatTanggal(dataPerusahaan.terdaftar) }} · Diperbarui: {{ formatTanggal(dataPerusahaan.diperbarui) }}</small>
         <div class="m-foot__act">
           <button type="button" class="btn btn--ghost" @click="emit('tutup')">Batal</button>
-          <button type="submit" class="btn btn--primary"><i class="bi bi-check2"></i> Simpan Perubahan</button>
+          <button type="submit" class="btn btn--primary" :disabled="saving">
+            <i class="bi bi-check2"></i> {{ saving ? 'Menyimpan...' : 'Simpan Perubahan' }}
+          </button>
         </div>
       </footer>
     </form>

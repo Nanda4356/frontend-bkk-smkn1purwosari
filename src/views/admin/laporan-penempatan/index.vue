@@ -1,37 +1,102 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from "vue";
+import { ref, computed, onMounted } from "vue";
+import Api from "../../../api";
 
-/* ---------- data grafik (jumlah alumni ditempatkan per bulan) ---------- */
-const BULAN = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "Mei",
-  "Jun",
-  "Jul",
-  "Agu",
-  "Sep",
-  "Okt",
-  "Nov",
-  "Des",
-];
+const ENDPOINT = "/admin/laporan-penempatan";
 
-const jurusanList = [
-  { kode: "RPL", cls: "rpl" },
-  { kode: "TKJ", cls: "tkj" },
-  { kode: "DKV", cls: "dkv" },
-  { kode: "MKT", cls: "mkt" },
-  { kode: "TL", cls: "tl" },
-  { kode: "TPM", cls: "tpm" },
-  { kode: "TKR", cls: "tkr" },
-  { kode: "TBKR", cls: "tbkr" },
-  { kode: "APHP", cls: "aphp" },
-  { kode: "ATPH", cls: "atph" },
-];
-const jurusanMap = Object.fromEntries(jurusanList.map((j) => [j.kode, j]));
+/* ---------- util ---------- */
+const BULAN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const BULAN_L = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
-// pilihan yang sedang diubah vs yang sudah diterapkan
+const tglPendek = (iso) => {
+  const [y, m, d] = iso.split("-");
+  return `${d} ${BULAN[Number(m) - 1]} ${y}`;
+};
+const tglPanjang = (iso) => {
+  const [y, m, d] = iso.split("-");
+  return `${Number(d)} ${BULAN_L[Number(m) - 1]} ${y}`;
+};
+const fmt = (n) => new Intl.NumberFormat("id-ID").format(n);
+const inisial = (nama) =>
+  nama.trim().split(/\s+/).slice(0, 2).map((k) => k[0]).join("").toUpperCase();
+
+const warnaAvatar = ["a-blue", "a-purple", "a-green", "a-orange", "a-red"];
+const warna = (id) => warnaAvatar[Number(String(id).slice(-1)) % warnaAvatar.length];
+
+const labelStatus = {
+  bekerja: "Sedang Bekerja",
+  selesai: "Selesai",
+  keluar: "Keluar",
+};
+
+/* ---------- toast ---------- */
+const toast = ref("");
+let toastTimer;
+function showToast(t) {
+  toast.value = t;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (toast.value = ""), 2600);
+}
+function pesanError(error) {
+  const data = error.response?.data;
+  return data?.errors ? Object.values(data.errors)[0][0] : data?.message || "Terjadi kesalahan.";
+}
+
+/* ---------- data dari server ---------- */
+const penempatan = ref([]);
+const jurusanList = ref([]); // [{ kode, cls }]
+const jurusanMap = computed(() => Object.fromEntries(jurusanList.value.map((j) => [j.kode, j])));
+const totalAlumniServer = ref(0);
+
+// Ubah bentuk data Laravel ke bentuk yang dipakai template.
+const dariApi = (p) => ({
+  id: p.id,
+  nama: p.alumni?.nama ?? p.nama ?? "-",
+  nisn: p.alumni?.nisn ?? p.nisn ?? "-",
+  jurusan: p.alumni?.jurusan ?? p.jurusan ?? "-",
+  tahun: p.alumni?.tahun ?? p.tahun ?? "",
+  perusahaan: p.perusahaan?.nama ?? p.perusahaan ?? "-",
+  posisi: p.jabatan ?? "-",
+  tanggal: String(p.tanggal_mulai ?? "").slice(0, 10),
+  status: p.status,
+});
+
+async function muatPenempatan() {
+  try {
+    const response = await Api.get(ENDPOINT);
+    const data = response.data.data || response.data;
+    penempatan.value = data.map(dariApi);
+  } catch (error) {
+    console.error("Error fetching laporan penempatan:", error);
+    showToast(pesanError(error));
+  }
+}
+
+async function muatJurusan() {
+  try {
+    const response = await Api.get("/jurusan");
+    jurusanList.value = Object.keys(response.data).map((kode) => ({ kode, cls: kode.toLowerCase() }));
+  } catch (error) {
+    showToast(pesanError(error));
+  }
+}
+
+async function muatTotalAlumni() {
+  try {
+    const response = await Api.get("/admin/alumni/stats");
+    totalAlumniServer.value = response.data.total;
+  } catch (error) {
+    showToast(pesanError(error));
+  }
+}
+
+onMounted(() => {
+  muatJurusan();
+  muatTotalAlumni();
+  muatPenempatan();
+});
+
+/* ---------- filter grafik ---------- */
 const TAHUN_AWAL = new Date().getFullYear();
 const draftTahun = ref(TAHUN_AWAL);
 const draftJurusan = ref("");
@@ -42,190 +107,39 @@ function terapkanFilter() {
   tahun.value = draftTahun.value;
   jurusanGrafik.value = draftJurusan.value;
 }
-
 function resetFilter() {
   draftTahun.value = TAHUN_AWAL;
   draftJurusan.value = "";
   terapkanFilter();
 }
 
-/* ---------- data penempatan alumni ---------- */
-const penempatan = ref([
-  {
-    id: 1,
-    nama: "Ahmad Fauzi",
-    nisn: "0057809123",
-    jurusan: "RPL",
-    tahun: 2026,
-    perusahaan: "PT Maju Jaya",
-    posisi: "Web Developer",
-    tanggal: "2026-11-16",
-  },
-  {
-    id: 2,
-    nama: "Siti Nurhaliza",
-    nisn: "0057903433",
-    jurusan: "DKV",
-    tahun: 2026,
-    perusahaan: "CV Teknologi Mandiri",
-    posisi: "UI/UX Designer",
-    tanggal: "2026-11-18",
-  },
-  {
-    id: 3,
-    nama: "Bagas Pratama",
-    nisn: "0058741900",
-    jurusan: "TKR",
-    tahun: 2026,
-    perusahaan: "PT Astra Honda Motor",
-    posisi: "Teknisi Otomotif",
-    tanggal: "2026-11-20",
-  },
-]);
-
-const BULAN_S = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "Mei",
-  "Jun",
-  "Jul",
-  "Agu",
-  "Sep",
-  "Okt",
-  "Nov",
-  "Des",
-];
-const BULAN_L = [
-  "Januari",
-  "Februari",
-  "Maret",
-  "April",
-  "Mei",
-  "Juni",
-  "Juli",
-  "Agustus",
-  "September",
-  "Oktober",
-  "November",
-  "Desember",
-];
-
-function tglPendek(iso) {
-  const [y, m, d] = iso.split("-");
-  return `${d} ${BULAN_S[Number(m) - 1]} ${y}`;
-}
-
-function tglPanjang(iso) {
-  const [y, m, d] = iso.split("-");
-  return `${Number(d)} ${BULAN_L[Number(m) - 1]} ${y}`;
-}
-
-const fmt = (n) => new Intl.NumberFormat("id-ID").format(n);
-
-function inisial(nama) {
-  return nama
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((k) => k[0])
-    .join("")
-    .toUpperCase();
-}
-
-const warnaAvatar = ["a-blue", "a-purple", "a-green", "a-orange", "a-red"];
-const warna = (id) =>
-  warnaAvatar[Number(String(id).slice(-1)) % warnaAvatar.length];
-
-/* ---------- data alumni (dari halaman Data Alumni) ---------- */
-const ALUMNI_KEY = "bkk-alumni-v3";
-// dipakai jika halaman Data Alumni belum pernah menyimpan data
-const NISN_AWAL = ["0061234501", "0064920183"];
-
-function bacaNisnAlumni() {
-  try {
-    const r = localStorage.getItem(ALUMNI_KEY);
-    if (r) return JSON.parse(r).map((a) => a.nisn);
-  } catch (e) {}
-  return NISN_AWAL;
-}
-
-const nisnAlumni = ref(bacaNisnAlumni());
-
-function sinkron(e) {
-  if (e.key === ALUMNI_KEY) nisnAlumni.value = bacaNisnAlumni();
-}
-
-onMounted(() => window.addEventListener("storage", sinkron));
-onUnmounted(() => window.removeEventListener("storage", sinkron));
-
-/* ---------- ringkasan (dihitung dari data) ---------- */
-// alumni dicocokkan lewat NISN agar tidak terhitung dua kali
-const nisnDitempatkan = computed(
-  () => new Set(penempatan.value.map((p) => p.nisn)),
-);
-const totalAlumni = computed(
-  () => new Set([...nisnAlumni.value, ...nisnDitempatkan.value]).size,
-);
+/* ---------- ringkasan ---------- */
+const nisnDitempatkan = computed(() => new Set(penempatan.value.map((p) => p.nisn)));
+const totalAlumni = computed(() => Math.max(totalAlumniServer.value, nisnDitempatkan.value.size));
 const sudah = computed(() => nisnDitempatkan.value.size);
 const belum = computed(() => totalAlumni.value - sudah.value);
 const persen = computed(() =>
-  totalAlumni.value
-    ? Math.round((sudah.value / totalAlumni.value) * 1000) / 10
-    : 0,
+  totalAlumni.value ? Math.round((sudah.value / totalAlumni.value) * 1000) / 10 : 0
 );
 const persenTeks = computed(() => `${persen.value.toLocaleString("id-ID")}%`);
 
 const stats = computed(() => [
-  {
-    no: "01",
-    icon: "bi-people",
-    tone: "blue",
-    value: totalAlumni.value,
-    label: "Total Alumni",
-    foot: "Alumni yang tercatat di sistem",
-  },
-  {
-    no: "02",
-    icon: "bi-building-check",
-    tone: "purple",
-    value: sudah.value,
-    label: "Sudah Ditempatkan",
-    foot: "Tersalurkan ke DUDI / Industri",
-  },
-  {
-    no: "03",
-    icon: "bi-clock-history",
-    tone: "green",
-    value: belum.value,
-    label: "Belum Ditempatkan",
-    foot: "Belum ada data penempatan",
-  },
-  {
-    no: "04",
-    icon: "bi-graph-up-arrow",
-    tone: "orange",
-    value: persenTeks.value,
-    label: "Persentase Penempatan",
-    foot: `${sudah.value} dari ${totalAlumni.value} alumni`,
-  },
+  { no: "01", icon: "bi-people", tone: "blue", value: totalAlumni.value, label: "Total Alumni", foot: "Alumni yang tercatat di sistem" },
+  { no: "02", icon: "bi-building-check", tone: "purple", value: sudah.value, label: "Sudah Ditempatkan", foot: "Tersalurkan ke DUDI / Industri" },
+  { no: "03", icon: "bi-clock-history", tone: "green", value: belum.value, label: "Belum Ditempatkan", foot: "Belum ada data penempatan" },
+  { no: "04", icon: "bi-graph-up-arrow", tone: "orange", value: persenTeks.value, label: "Persentase Penempatan", foot: `${sudah.value} dari ${totalAlumni.value} alumni` },
 ]);
 
-/* ---------- hitung grafik dari data penempatan ---------- */
+/* ---------- grafik ---------- */
 const tahunPenempatan = (p) => Number(p.tanggal.slice(0, 4));
 
 const tahunOptions = computed(() =>
-  [...new Set([TAHUN_AWAL, ...penempatan.value.map(tahunPenempatan)])].sort(
-    (a, b) => b - a,
-  ),
+  [...new Set([TAHUN_AWAL, ...penempatan.value.map(tahunPenempatan)])].sort((a, b) => b - a)
 );
 
 const bulanan = computed(() => {
   const data = penempatan.value.filter(
-    (p) =>
-      tahunPenempatan(p) === tahun.value &&
-      (!jurusanGrafik.value || p.jurusan === jurusanGrafik.value),
+    (p) => tahunPenempatan(p) === tahun.value && (!jurusanGrafik.value || p.jurusan === jurusanGrafik.value)
   );
   return BULAN.map((bulan, i) => ({
     bulan,
@@ -235,18 +149,13 @@ const bulanan = computed(() => {
 
 const maksimum = computed(() => Math.max(...bulanan.value.map((b) => b.nilai)));
 const idxTertinggi = computed(() =>
-  maksimum.value
-    ? bulanan.value.findIndex((b) => b.nilai === maksimum.value)
-    : -1,
+  maksimum.value ? bulanan.value.findIndex((b) => b.nilai === maksimum.value) : -1
 );
-const totalGrafik = computed(() =>
-  bulanan.value.reduce((a, b) => a + b.nilai, 0),
-);
+const totalGrafik = computed(() => bulanan.value.reduce((a, b) => a + b.nilai, 0));
 const rataRata = computed(() =>
-  (Math.round((totalGrafik.value / 12) * 10) / 10).toLocaleString("id-ID"),
+  (Math.round((totalGrafik.value / 12) * 10) / 10).toLocaleString("id-ID")
 );
-const tinggiBar = (n) =>
-  n ? `${Math.round((n / maksimum.value) * 100)}%` : "4px";
+const tinggiBar = (n) => (n ? `${Math.round((n / maksimum.value) * 100)}%` : "4px");
 
 /* ---------- cari + filter tabel ---------- */
 const q = ref("");
@@ -268,14 +177,9 @@ const tersaring = computed(() => {
 
 const perPage = 5;
 const page = ref(1);
-const pages = computed(() =>
-  Math.max(1, Math.ceil(tersaring.value.length / perPage)),
-);
-const rows = computed(() =>
-  tersaring.value.slice((page.value - 1) * perPage, page.value * perPage),
-);
+const pages = computed(() => Math.max(1, Math.ceil(tersaring.value.length / perPage)));
+const rows = computed(() => tersaring.value.slice((page.value - 1) * perPage, page.value * perPage));
 const nomorAwal = computed(() => (page.value - 1) * perPage);
-
 const dari = computed(() => (tersaring.value.length ? nomorAwal.value + 1 : 0));
 const sampai = computed(() => nomorAwal.value + rows.value.length);
 
@@ -284,29 +188,17 @@ function pilihJurusan(k) {
   filterOpen.value = false;
   page.value = 1;
 }
-
 function tutupMenu() {
   filterOpen.value = false;
   unduhOpen.value = false;
 }
 
 /* ---------- unduh (CSV bisa dibuka di Excel) ---------- */
-const toast = ref("");
-let toastTimer;
-
-function showToast(t) {
-  toast.value = t;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (toast.value = ""), 2600);
-}
-
 const csvSel = (v) => `"${String(v).replace(/"/g, '""')}"`;
 
 function simpanCsv(baris, nama) {
-  const isi = "﻿" + baris.map((r) => r.map(csvSel).join(",")).join("\r\n");
-  const url = URL.createObjectURL(
-    new Blob([isi], { type: "text/csv;charset=utf-8;" }),
-  );
+  const isi = "\uFEFF" + baris.map((r) => r.map(csvSel).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob([isi], { type: "text/csv;charset=utf-8;" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = nama;
@@ -314,32 +206,16 @@ function simpanCsv(baris, nama) {
   URL.revokeObjectURL(url);
 }
 
-const kolomData = [
-  "No",
-  "Nama Alumni",
-  "NISN",
-  "Jurusan",
-  "Tahun Lulus",
-  "Perusahaan",
-  "Posisi",
-  "Tanggal Penempatan",
-];
+const kolomData = ["No", "Nama Alumni", "NISN", "Jurusan", "Tahun Lulus", "Perusahaan", "Posisi", "Tanggal Penempatan"];
 const barisData = () =>
   tersaring.value.map((p, i) => [
-    i + 1,
-    p.nama,
-    p.nisn,
-    p.jurusan,
-    p.tahun,
-    p.perusahaan,
-    p.posisi,
-    tglPanjang(p.tanggal),
+    i + 1, p.nama, p.nisn, p.jurusan, p.tahun, p.perusahaan, p.posisi, tglPanjang(p.tanggal),
   ]);
 
 function unduhData(format) {
   unduhOpen.value = false;
   if (format === "pdf") {
-    showToast("Unduhan PDF tersedia setelah terhubung ke server.");
+    showToast("Unduhan PDF belum tersedia.");
     return;
   }
   simpanCsv([kolomData, ...barisData()], "data-penempatan-alumni.csv");
@@ -362,23 +238,15 @@ function unduhLaporan() {
       kolomData,
       ...barisData(),
     ],
-    `laporan-penempatan-${tahun.value}.csv`,
+    `laporan-penempatan-${tahun.value}.csv`
   );
 }
 
 /* ---------- detail ---------- */
 const detailId = ref(null);
-const detail = computed(() =>
-  penempatan.value.find((p) => p.id === detailId.value),
-);
-
-function bukaDetail(p) {
-  detailId.value = p.id;
-}
-
-function tutup() {
-  detailId.value = null;
-}
+const detail = computed(() => penempatan.value.find((p) => p.id === detailId.value));
+const bukaDetail = (p) => (detailId.value = p.id);
+const tutup = () => (detailId.value = null);
 </script>
 
 <template>
@@ -386,9 +254,7 @@ function tutup() {
     <!-- header -->
     <header class="head">
       <div class="head__left">
-        <span class="head__icon"
-          ><i class="bi bi-file-earmark-bar-graph"></i
-        ></span>
+        <span class="head__icon"><i class="bi bi-file-earmark-bar-graph"></i></span>
         <div>
           <h1>Laporan Penempatan</h1>
           <p>
@@ -416,9 +282,7 @@ function tutup() {
     <section class="stats">
       <article v-for="s in stats" :key="s.label" class="stat">
         <div class="stat__top">
-          <span class="stat__icon" :class="s.tone"
-            ><i class="bi" :class="s.icon"></i
-          ></span>
+          <span class="stat__icon" :class="s.tone"><i class="bi" :class="s.icon"></i></span>
           <span class="stat__no">{{ s.no }}</span>
         </div>
         <strong class="stat__value">{{ s.value }}</strong>
@@ -459,17 +323,8 @@ function tutup() {
         </div>
       </div>
 
-      <div
-        class="bars"
-        role="img"
-        :aria-label="`Grafik penyaluran alumni per bulan tahun ${tahun}`"
-      >
-        <div
-          v-for="(b, i) in bulanan"
-          :key="b.bulan"
-          class="bar-col"
-          :class="{ top: i === idxTertinggi }"
-        >
+      <div class="bars" role="img" :aria-label="`Grafik penyaluran alumni per bulan tahun ${tahun}`">
+        <div v-for="(b, i) in bulanan" :key="b.bulan" class="bar-col" :class="{ top: i === idxTertinggi }">
           <span class="bar-val">{{ b.nilai }}</span>
           <div class="bar-track">
             <div class="bar" :style="{ height: tinggiBar(b.nilai) }"></div>
@@ -479,9 +334,7 @@ function tutup() {
       </div>
 
       <footer class="chart__foot">
-        <span
-          >Rata-rata Penyaluran: <b>{{ rataRata }} Alumni / Bulan</b></span
-        >
+        <span>Rata-rata Penyaluran: <b>{{ rataRata }} Alumni / Bulan</b></span>
         <ul class="legend">
           <li><i class="dot dot--top"></i> Bulan Tertinggi</li>
           <li><i class="dot dot--base"></i> Distribusi Penempatan</li>
@@ -516,19 +369,11 @@ function tutup() {
       <div class="toolbar">
         <label class="search">
           <i class="bi bi-search"></i>
-          <input
-            v-model="q"
-            type="text"
-            placeholder="Cari nama alumni atau perusahaan..."
-            @input="page = 1"
-          />
+          <input v-model="q" type="text" placeholder="Cari nama alumni atau perusahaan..." @input="page = 1" />
         </label>
 
         <div class="menu-wrap" @click.stop>
-          <button
-            class="btn btn--ghost filter-btn"
-            @click="filterOpen = !filterOpen"
-          >
+          <button class="btn btn--ghost filter-btn" @click="filterOpen = !filterOpen">
             <i class="bi bi-funnel"></i> Filter
             <span v-if="fJurusan" class="filter-btn__dot"></span>
           </button>
@@ -536,12 +381,8 @@ function tutup() {
             <li :class="{ on: !fJurusan }" @click="pilihJurusan('')">
               Semua Jurusan
             </li>
-            <li
-              v-for="j in jurusanList"
-              :key="j.kode"
-              :class="{ on: fJurusan === j.kode }"
-              @click="pilihJurusan(j.kode)"
-            >
+            <li v-for="j in jurusanList" :key="j.kode" :class="{ on: fJurusan === j.kode }"
+              @click="pilihJurusan(j.kode)">
               {{ j.kode }}
             </li>
           </ul>
@@ -585,11 +426,7 @@ function tutup() {
                 </div>
               </td>
               <td class="c">
-                <span
-                  class="jur jur--tabel"
-                  :class="jurusanMap[p.jurusan]?.cls"
-                  >{{ p.jurusan }}</span
-                >
+                <span class="jur jur--tabel" :class="jurusanMap[p.jurusan]?.cls">{{ p.jurusan }}</span>
               </td>
               <td class="c nowrap">{{ p.tahun }}</td>
               <td>
@@ -600,12 +437,7 @@ function tutup() {
               </td>
               <td class="nowrap">{{ tglPendek(p.tanggal) }}</td>
               <td class="c">
-                <button
-                  class="ic ic--view"
-                  title="Lihat detail"
-                  aria-label="Lihat detail"
-                  @click="bukaDetail(p)"
-                >
+                <button class="ic ic--view" title="Lihat detail" aria-label="Lihat detail" @click="bukaDetail(p)">
                   <i class="bi bi-eye"></i>
                 </button>
               </td>
@@ -620,34 +452,16 @@ function tutup() {
       </div>
 
       <div class="foot">
-        <small
-          >Menampilkan <b>{{ dari }}-{{ sampai }}</b> dari
-          <b>{{ fmt(tersaring.length) }}</b> penempatan</small
-        >
+        <small>Menampilkan <b>{{ dari }}-{{ sampai }}</b> dari
+          <b>{{ fmt(tersaring.length) }}</b> penempatan</small>
         <div class="pager">
-          <button
-            class="pg"
-            aria-label="Sebelumnya"
-            :disabled="page === 1"
-            @click="page--"
-          >
+          <button class="pg" aria-label="Sebelumnya" :disabled="page === 1" @click="page--">
             <i class="bi bi-chevron-left"></i>
           </button>
-          <button
-            v-for="n in pages"
-            :key="n"
-            class="pg"
-            :class="{ on: n === page }"
-            @click="page = n"
-          >
+          <button v-for="n in pages" :key="n" class="pg" :class="{ on: n === page }" @click="page = n">
             {{ n }}
           </button>
-          <button
-            class="pg"
-            aria-label="Berikutnya"
-            :disabled="page === pages"
-            @click="page++"
-          >
+          <button class="pg" aria-label="Berikutnya" :disabled="page === pages" @click="page++">
             <i class="bi bi-chevron-right"></i>
           </button>
         </div>
@@ -674,7 +488,9 @@ function tutup() {
         <div class="m-body">
           <div class="title-row">
             <h2 class="m-title">{{ detail.nama }}</h2>
-            <span class="badge"><i></i>Ditempatkan</span>
+            <span class="badge" :class="{ off: detail.status !== 'bekerja' }">
+              <i></i>{{ labelStatus[detail.status] ?? 'Ditempatkan' }}
+            </span>
           </div>
 
           <div class="cols">
@@ -727,6 +543,11 @@ function tutup() {
 </template>
 
 <style scoped>
+.badge.off {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
 .page {
   display: flex;
   flex-direction: column;
@@ -1557,7 +1378,7 @@ tbody tr:hover {
   padding: 16px 22px;
 }
 
-.m-body > * {
+.m-body>* {
   flex-shrink: 0;
 }
 
@@ -1623,15 +1444,15 @@ tbody tr:hover {
   margin: 0;
 }
 
-.dl > div {
+.dl>div {
   padding: 7px 0;
 }
 
-.dl > div + div {
+.dl>div+div {
   border-top: 1px solid #f1f5f9;
 }
 
-.dl > div:last-child {
+.dl>div:last-child {
   padding-bottom: 0;
 }
 
@@ -1707,6 +1528,7 @@ tbody tr:hover {
 }
 
 @media (max-width: 560px) {
+
   .stats,
   .cols {
     grid-template-columns: 1fr;

@@ -1,130 +1,185 @@
-<script setup>
-import { ref, computed, watch, nextTick } from 'vue'
+<script setup lang="ts">
+import { ref, computed, watch, nextTick, onMounted } from 'vue'
+import Api from '../../../api'
 import CreateLowongan from './create.vue'
 import EditLowongan from './edit.vue'
+import { useToast } from '@/composables/useToast'
 
-const STORAGE_KEY = 'bkk-lowongan-v1'
+export type TipeLowongan = 'penuh_waktu' | 'paruh_waktu' | 'magang'
+export type StatusLowongan = 'draft' | 'dibuka' | 'ditutup'
 
-/* ---------- data perusahaan (ambil dari halaman Data Perusahaan kalau ada) ---------- */
-const defaultCompanies = [
-  { nama: 'PT Maju Jaya', email: 'hrd@majujaya.co.id', telp: '0812-3456-7890', alamat: 'Jl. Raya Purwosari No. 21, Pasuruan, Jawa Timur 67162' },
-  { nama: 'CV Teknologi Mandiri', email: 'hrd@teknologimj.co.id', telp: '0821-1234-5678', alamat: 'Jl. Diponegoro No. 8, Pandaan, Pasuruan, Jawa Timur 67156' },
-  { nama: 'PT Industri Sejahtera', email: 'recruitment@industri.co.id', telp: '0857-9876-5432', alamat: 'Kawasan Industri PIER Blok C-12, Rembang, Pasuruan' },
-  { nama: 'PT Astra Honda Motor', email: 'recruitment@ahm.co.id', telp: '(021) 789-9000', alamat: 'Jl. Laksda Yos Sudarso, Sunter I, Tanjung Priok, Kota Jakarta Utara, DKI Jakarta 14350' },
-  { nama: 'CV Barkah Mandiri', email: 'info@barkahmandiri.id', telp: '0813-9871-2245', alamat: 'Jl. Gajah Mada No. 45, Purwosari, Pasuruan' },
-]
-function loadCompanies() {
-  try {
-    const r = JSON.parse(localStorage.getItem('bkk-perusahaan-v3') || 'null')
-    if (Array.isArray(r) && r.length) {
-      return r.map((p) => ({ nama: p.nama, email: p.email, telp: p.telp, alamat: p.alamat }))
-    }
-  } catch (e) {}
-  return defaultCompanies
-}
-const companies = ref(loadCompanies())
-const infoPerusahaan = (nama) => companies.value.find((c) => c.nama === nama)
-
-/* ---------- data awal ---------- */
-const desk = (posisi, pt, bidang) =>
-  `${pt} membuka kesempatan bagi lulusan yang memiliki minat di bidang ${bidang} untuk bergabung sebagai ${posisi}.\nKandidat diharapkan memahami dasar-dasar pekerjaan, mampu bekerja secara kolaboratif, dan memiliki kemauan untuk terus belajar.`
-
-// [id, posisi, perusahaan, tipe, kuota, penutupan, aktif, ditambahkan, diperbarui, bidang]
-const raw = [
-  [1, 'Web Developer', 'PT Maju Jaya', 'Full Time', 3, '2026-11-30', true, '2026-11-12', '2026-11-15', 'pengembangan website'],
-  [2, 'UI/UX Designer', 'CV Teknologi Mandiri', 'Full Time', 3, '2026-11-29', true, '2026-11-14', '2026-11-16', 'desain antarmuka dan pengalaman pengguna'],
-  [3, 'Staff Administrasi', 'PT Industri Sejahtera', 'Full Time', 2, '2026-11-10', false, '2026-10-03', '2026-11-10', 'administrasi perkantoran'],
-  [4, 'Operator Produksi', 'PT Astra Honda Motor', 'Full Time', 10, '2026-12-20', true, '2026-11-18', '2026-11-18', 'manufaktur otomotif'],
-  [5, 'Teknisi Jaringan', 'CV Barkah Mandiri', 'Kontrak', 2, '2026-12-04', true, '2026-11-10', '2026-11-12', 'jaringan komputer'],
-]
-const seed = raw.map(([id, posisi, perusahaan, tipe, kuota, penutupan, aktif, ditambahkan, diperbarui, bidang]) => ({
-  id, posisi, perusahaan, tipe, kuota, penutupan, status: id === 5 ? 'Menunggu' : aktif ? 'Aktif' : 'Ditutup', ditambahkan, diperbarui,
-  deskripsi: id === 1
-    ? 'PT Maju Jaya membuka kesempatan bagi lulusan yang memiliki minat di bidang pengembangan website untuk bergabung sebagai Web Developer.\nKandidat diharapkan memahami dasar pengembangan web, mampu bekerja secara kolaboratif, dan memiliki kemauan untuk terus belajar.'
-    : desk(posisi, perusahaan, bidang),
-}))
-
-// Status 'Tidak Aktif' dari data lama diubah menjadi 'Ditutup'.
-function normalisasi(l) {
-  return l.status === 'Tidak Aktif' ? { ...l, status: 'Ditutup' } : l
+interface LowonganApi {
+  id: number
+  perusahaan_id: number
+  perusahaan?: { nama: string } | null
+  judul: string
+  deskripsi?: string | null
+  persyaratan?: string | null
+  lokasi?: string | null
+  tipe: TipeLowongan
+  gaji_min?: number | null
+  gaji_maks?: number | null
+  kuota?: number | null
+  batas_lamaran: string
+  status: StatusLowongan
+  created_at?: string | null
+  updated_at?: string | null
 }
 
-function load() {
-  try {
-    const r = localStorage.getItem(STORAGE_KEY)
-    if (r) return JSON.parse(r).map(normalisasi)
-  } catch (e) {}
-  return JSON.parse(JSON.stringify(seed))
+interface Lowongan {
+  id: number
+  perusahaan_id: number
+  posisi: string
+  perusahaan: string
+  tipe: string
+  kuota: number
+  penutupan: string
+  status: 'Menunggu' | 'Aktif' | 'Ditutup'
+  deskripsi: string
+  ditambahkan: string
+  diperbarui: string
 }
-const list = ref(load())
-watch(list, (v) => {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(v))
-  } catch (e) {}
-}, { deep: true })
 
-/* ---------- util ---------- */
+interface PerusahaanInfo {
+  id: number
+  nama: string
+  email: string
+  telp: string
+  alamat: string
+}
+
+const ENDPOINT = '/admin/lowongan'
+const ENDPOINT_PERUSAHAAN = '/admin/perusahaan'
+
+const tipeDariApi: Record<TipeLowongan, string> = {
+  penuh_waktu: 'Full Time',
+  paruh_waktu: 'Part Time',
+  magang: 'Magang'
+}
+const tipeKeApi: Record<string, TipeLowongan> = {
+  'Full Time': 'penuh_waktu',
+  'Part Time': 'paruh_waktu',
+  'Magang': 'magang'
+}
+const statusDariApi: Record<StatusLowongan, Lowongan['status']> = {
+  draft: 'Menunggu',
+  dibuka: 'Aktif',
+  ditutup: 'Ditutup'
+}
+
+const toast = useToast()
+const showToast = (pesan: string) => toast.success('Berhasil', pesan)
+const showError = (error: any) => toast.error('Gagal', pesanError(error))
+
+function pesanError(error: any): string {
+  const data = error.response?.data
+  return data?.errors ? (Object.values(data.errors)[0] as string[])[0] : data?.message || 'Terjadi kesalahan.'
+}
+
+const companies = ref<PerusahaanInfo[]>([])
+const list = ref<Lowongan[]>([])
+
+const infoPerusahaan = (id: number) =>
+  companies.value.find((c) => c.id === id)
+
+const fetchPerusahaan = async () => {
+  try {
+    const response = await Api.get(ENDPOINT_PERUSAHAAN)
+    const data: any[] = response.data.data || response.data
+    companies.value = data.map((p) => ({
+      id: p.id,
+      nama: p.nama,
+      email: p.email ?? '-',
+      telp: p.telp ?? '-',
+      alamat: p.alamat ?? '-'
+    }))
+  } catch (error) {
+    console.error('Error fetching perusahaan:', error)
+    showError(error)
+  }
+}
+
+const dariApi = (l: LowonganApi): Lowongan => ({
+  id: l.id,
+  perusahaan_id: l.perusahaan_id,
+  posisi: l.judul,
+  perusahaan: l.perusahaan?.nama ?? companies.value.find((c) => c.id === l.perusahaan_id)?.nama ?? '-',
+  tipe: tipeDariApi[l.tipe] ?? l.tipe,
+  kuota: l.kuota ?? 0,
+  penutupan: l.batas_lamaran?.slice(0, 10) ?? '',
+  status: statusDariApi[l.status] ?? 'Menunggu',
+  deskripsi: l.persyaratan ?? l.deskripsi ?? '',
+  ditambahkan: l.created_at?.slice(0, 10) ?? '',
+  diperbarui: l.updated_at?.slice(0, 10) ?? ''
+})
+
+const fetchDataLowongan = async () => {
+  try {
+    const response = await Api.get(ENDPOINT)
+    const data: LowonganApi[] = response.data.data || response.data
+    list.value = data.map(dariApi)
+  } catch (error) {
+    console.error('Error fetching lowongan:', error)
+    showError(error)
+  }
+}
+
+onMounted(async () => {
+  await fetchPerusahaan()
+  await fetchDataLowongan()
+})
+
 const BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember']
 const BULAN_S = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
-function tglPanjang(iso) {
+function tglPanjang(iso?: string) {
   if (!iso) return '-'
   const [y, m, d] = iso.split('-')
   return `${Number(d)} ${BULAN[Number(m) - 1]} ${y}`
 }
-function tglPendek(iso) {
+function tglPendek(iso?: string) {
   if (!iso) return '-'
   const [y, m, d] = iso.split('-')
   return `${d} ${BULAN_S[Number(m) - 1]} ${y}`
 }
 function today() {
   const d = new Date()
-  const p = (n) => String(n).padStart(2, '0')
+  const p = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
-/* ---------- status lowongan ---------- */
-const STATUS = {
+
+const STATUS: Record<string, { label: string; kelas: string }> = {
   Menunggu: { label: 'Menunggu', kelas: 'st--wait' },
   Aktif: { label: 'Aktif', kelas: 'st--on' },
-  Ditolak: { label: 'Ditolak', kelas: 'st--reject' },
-  Ditutup: { label: 'Ditutup', kelas: 'st--off' },
+  Ditutup: { label: 'Ditutup', kelas: 'st--off' }
 }
 
-const lewatBatas = (l) => l.penutupan < today()
+const lewatBatas = (l: Lowongan) => l.penutupan < today()
+const statusAktual = (l: Lowongan) => (l.status === 'Aktif' && lewatBatas(l) ? 'Ditutup' : l.status)
+const infoStatus = (l: Lowongan) => STATUS[statusAktual(l)]
 
-// Lowongan aktif yang melewati batas pendaftaran otomatis kedaluwarsa.
-const statusAktual = (l) =>
-  l.status === 'Aktif' && lewatBatas(l) ? 'Ditutup' : l.status
-
-const infoStatus = (l) => STATUS[statusAktual(l)]
-
-// "segera berakhir" = lowongan aktif yang ditutup dalam 7 hari ke depan
-function segera(l) {
+function segera(l: Lowongan) {
   if (statusAktual(l) !== 'Aktif') return false
-  const sisa = (new Date(l.penutupan) - new Date(today())) / 86400000
+  const sisa = (new Date(l.penutupan).getTime() - new Date(today()).getTime()) / 86400000
   return sisa <= 7
 }
 
-/* ---------- statistik ---------- */
-const jumlah = (status) =>
-  list.value.filter((l) => statusAktual(l) === status).length
-
+const jumlah = (status: string) => list.value.filter((l) => statusAktual(l) === status).length
 const totalLowongan = computed(() => list.value.length)
 
 const stats = computed(() => [
   { no: '01', icon: 'bi-briefcase', tone: 'blue', value: totalLowongan.value, label: 'Total Lowongan', foot: 'Seluruh lowongan', dark: true },
   { no: '02', icon: 'bi-hourglass-split', tone: 'orange', value: jumlah('Menunggu'), label: 'Menunggu', foot: 'Belum diperiksa Admin' },
   { no: '03', icon: 'bi-check-circle', tone: 'green', value: jumlah('Aktif'), label: 'Aktif', foot: 'Dapat dilihat alumni' },
-  { no: '04', icon: 'bi-slash-circle', tone: 'gray', value: jumlah('Ditutup'), label: 'Ditutup', foot: 'Tidak menerima lamaran' },
+  { no: '04', icon: 'bi-slash-circle', tone: 'gray', value: jumlah('Ditutup'), label: 'Ditutup', foot: 'Tidak menerima lamaran' }
 ])
 
-/* ---------- cari, filter, paging ---------- */
 const q = ref('')
 const filter = ref('semua')
 const filterOpen = ref(false)
 const filterOptions = [
   { v: 'semua', t: 'Semua lowongan' },
   ...Object.entries(STATUS).map(([v, s]) => ({ v, t: s.label })),
-  { v: 'segera', t: 'Segera berakhir' },
+  { v: 'segera', t: 'Segera berakhir' }
 ]
 const filtered = computed(() => {
   const k = q.value.trim().toLowerCase()
@@ -146,36 +201,34 @@ const dari = computed(() => (filtered.value.length ? nomorAwal.value + 1 : 0))
 const sampai = computed(() => nomorAwal.value + rows.value.length)
 watch([q, filter], () => (page.value = 1))
 watch(pages, (n) => { if (page.value > n) page.value = n })
-function pilihFilter(v) {
+function pilihFilter(v: string) {
   filter.value = v
   filterOpen.value = false
 }
 
-/* ---------- modal ---------- */
-const modal = ref(null) // 'detail' | 'tambah' | 'ubah' | 'hapus'
-const detailId = ref(null)
+const modal = ref<'detail' | 'tambah' | 'ubah' | 'hapus' | null>(null)
+const detailId = ref<number | null>(null)
 const detail = computed(() => list.value.find((l) => l.id === detailId.value))
-const detailPT = computed(() => (detail.value ? infoPerusahaan(detail.value.perusahaan) : null))
+const detailPT = computed(() =>
+  detail.value ? infoPerusahaan(detail.value.perusahaan_id) : null
+)
 const paragraf = computed(() => (detail.value ? detail.value.deskripsi.split('\n').filter(Boolean) : []))
-const target = ref(null)
-const bodyEl = ref(null)
+const target = ref<Lowongan | null>(null)
+const bodyEl = ref<HTMLElement | null>(null)
+const saving = ref(false)
 
-function bukaDetail(l) {
-  companies.value = loadCompanies()
-  resetTolak()
+function bukaDetail(l: Lowongan) {
   detailId.value = l.id
   modal.value = 'detail'
 }
 function bukaTambah() {
-  companies.value = loadCompanies()
   modal.value = 'tambah'
 }
-function bukaUbah(l) {
-  companies.value = loadCompanies()
+function bukaUbah(l: Lowongan) {
   detailId.value = l.id
   modal.value = 'ubah'
 }
-function bukaHapus(l) {
+function bukaHapus(l: Lowongan) {
   target.value = l
   modal.value = 'hapus'
 }
@@ -187,76 +240,114 @@ async function keBawah() {
   bodyEl.value?.scrollTo({ top: bodyEl.value.scrollHeight, behavior: 'smooth' })
 }
 
-/* ---------- pemeriksaan admin ---------- */
-const formTolak = ref(false)
-const alasan = ref('')
-const errorAlasan = ref('')
-
-function resetTolak() {
-  formTolak.value = false
-  alasan.value = ''
-  errorAlasan.value = ''
-}
-
-function setujui() {
+async function setujui() {
   const l = detail.value
-  if (!l || l.status !== 'Menunggu' || lewatBatas(l)) return
-  l.status = 'Aktif'
-  l.dipublikasikanPada = new Date().toISOString()
-  l.diperbarui = today()
-}
-
-function tolak() {
-  const l = detail.value
-  if (!l || l.status !== 'Menunggu') return
-  if (!alasan.value.trim()) {
-    errorAlasan.value = 'Alasan penolakan wajib diisi.'
-    return
+  if (!l || l.status !== 'Menunggu' || lewatBatas(l) || saving.value) return
+  saving.value = true
+  try {
+    await Api.put(`${ENDPOINT}/${l.id}`, { status: 'dibuka' })
+    showToast('Lowongan disetujui dan dipublikasikan.')
+    await fetchDataLowongan()
+  } catch (error) {
+    showError(error)
+  } finally {
+    saving.value = false
   }
-  l.status = 'Ditolak'
-  l.alasanPenolakan = alasan.value.trim()
-  l.diperbarui = today()
-  resetTolak()
 }
 
-function tutupLowongan() {
+async function tutupLowongan() {
   const l = detail.value
-  if (!l || statusAktual(l) !== 'Aktif') return
+  if (!l || statusAktual(l) !== 'Aktif' || saving.value) return
   if (!window.confirm('Tutup lowongan ini? Lowongan tidak akan menerima lamaran lagi.')) return
-  l.status = 'Ditutup'
-  l.diperbarui = today()
+  saving.value = true
+  try {
+    await Api.put(`${ENDPOINT}/${l.id}`, { status: 'ditutup' })
+    showToast('Lowongan ditutup.')
+    await fetchDataLowongan()
+  } catch (error) {
+    showError(error)
+  } finally {
+    saving.value = false
+  }
 }
 
-// Data dari create.vue sudah divalidasi.
-function simpanTambah(data) {
-  data.id = Date.now()
-  data.ditambahkan = today()
-  data.dipublikasikanPada = new Date().toISOString()
-  data.diperbarui = today()
-  list.value.push(data)
-  q.value = ''
-  filter.value = 'semua'
-  page.value = Math.ceil(list.value.length / perPage)
-  tutup()
+
+const keApi = (d: Record<string, any>) => {
+  const perusahaan = companies.value.find(
+    (c) => c.nama === d.perusahaan
+  )
+
+  return {
+    perusahaan_id: perusahaan?.id,
+    judul: d.posisi,
+    deskripsi: d.deskripsi,
+    persyaratan: d.deskripsi,
+    tipe: tipeKeApi[d.tipe] ?? 'penuh_waktu',
+    kuota: Number(d.kuota),
+    batas_lamaran: d.penutupan
+  }
 }
 
-// Data dari edit.vue sudah divalidasi.
-function simpanUbah(data) {
-  data.diperbarui = today()
-  const i = list.value.findIndex((l) => l.id === data.id)
-  if (i !== -1) list.value[i] = data
-  tutup()
+
+async function simpanTambah(data: Record<string, any>) {
+  if (saving.value) return
+  saving.value = true
+  try {
+    await Api.post(ENDPOINT, { ...keApi(data), status: 'dibuka' })
+    tutup()
+    showToast('Lowongan berhasil ditambahkan.')
+    q.value = ''
+    filter.value = 'semua'
+    await fetchDataLowongan()
+    page.value = pages.value
+  } catch (error) {
+    showError(error)
+  } finally {
+    saving.value = false
+  }
 }
 
-function hapus() {
-  list.value = list.value.filter((l) => l.id !== target.value.id)
-  tutup()
+
+async function simpanUbah(data: Record<string, any>) {
+  if (saving.value) return
+
+  saving.value = true
+
+  try {
+    await Api.put(`${ENDPOINT}/${data.id}`, {
+      ...keApi(data)
+    })
+
+    tutup()
+    showToast('Lowongan berhasil diperbarui.')
+    await fetchDataLowongan()
+  } catch (error) {
+    showError(error)
+  } finally {
+    saving.value = false
+  }
+}
+
+
+async function hapus() {
+  if (!target.value || saving.value) return
+  saving.value = true
+  try {
+    await Api.delete(`${ENDPOINT}/${target.value.id}`)
+    tutup()
+    target.value = null
+    showToast('Lowongan berhasil dihapus.')
+    await fetchDataLowongan()
+  } catch (error) {
+    showError(error)
+  } finally {
+    saving.value = false
+  }
 }
 </script>
 
 <template>
   <div class="page" @click="filterOpen = false">
-    <!-- header -->
     <header class="head">
       <div class="head__left">
         <span class="head__icon"><i class="bi bi-briefcase"></i></span>
@@ -273,7 +364,6 @@ function hapus() {
       </nav>
     </header>
 
-    <!-- statistik -->
     <section class="stats">
       <article v-for="s in stats" :key="s.label" class="stat">
         <div class="stat__top">
@@ -286,7 +376,6 @@ function hapus() {
       </article>
     </section>
 
-    <!-- daftar -->
     <section class="panel">
       <div class="panel__head">
         <div class="panel__title">
@@ -305,7 +394,8 @@ function hapus() {
         <div class="filter" @click.stop>
           <button class="btn btn--ghost" @click="filterOpen = !filterOpen"><i class="bi bi-funnel"></i> Filter</button>
           <ul v-if="filterOpen" class="filter__menu">
-            <li v-for="o in filterOptions" :key="o.v" :class="{ on: filter === o.v }" @click="pilihFilter(o.v)">{{ o.t }}</li>
+            <li v-for="o in filterOptions" :key="o.v" :class="{ on: filter === o.v }" @click="pilihFilter(o.v)">{{ o.t
+              }}</li>
           </ul>
         </div>
       </div>
@@ -363,14 +453,15 @@ function hapus() {
       <div class="foot">
         <small>Menampilkan <b>{{ dari }}-{{ sampai }}</b> dari <b>{{ filtered.length }}</b> lowongan</small>
         <div class="pager">
-          <button class="pg" aria-label="Sebelumnya" :disabled="page === 1" @click="page--"><i class="bi bi-chevron-left"></i></button>
+          <button class="pg" aria-label="Sebelumnya" :disabled="page === 1" @click="page--"><i
+              class="bi bi-chevron-left"></i></button>
           <button v-for="n in pages" :key="n" class="pg" :class="{ on: n === page }" @click="page = n">{{ n }}</button>
-          <button class="pg" aria-label="Berikutnya" :disabled="page === pages" @click="page++"><i class="bi bi-chevron-right"></i></button>
+          <button class="pg" aria-label="Berikutnya" :disabled="page === pages" @click="page++"><i
+              class="bi bi-chevron-right"></i></button>
         </div>
       </div>
     </section>
 
-    <!-- ========== MODAL DETAIL ========== -->
     <div v-if="modal === 'detail' && detail" class="overlay" @click.self="tutup">
       <div class="modal">
         <header class="m-head">
@@ -390,51 +481,26 @@ function hapus() {
             <span class="st" :class="infoStatus(detail).kelas"><i></i>{{ infoStatus(detail).label }}</span>
           </div>
 
-          <!-- pemeriksaan admin -->
           <div class="periksa">
             <template v-if="statusAktual(detail) === 'Menunggu'">
-              <p>Lowongan diajukan perusahaan dan belum diperiksa Admin.</p>
+              <p>Lowongan masih berstatus draft dan belum dipublikasikan.</p>
               <p v-if="lewatBatas(detail)" class="periksa__warn">
-                Batas pendaftaran sudah lewat. Perbarui tanggal penutupan sebelum menyetujui.
+                Batas pendaftaran sudah lewat. Perbarui tanggal penutupan sebelum membuka lowongan.
               </p>
-
-              <form v-if="formTolak" class="reason" @submit.prevent="tolak">
-                <label for="alasan">Alasan penolakan</label>
-                <textarea
-                  id="alasan"
-                  v-model="alasan"
-                  rows="3"
-                  placeholder="Contoh: Deskripsi pekerjaan belum sesuai."
-                  @input="errorAlasan = ''"
-                ></textarea>
-                <em v-if="errorAlasan">{{ errorAlasan }}</em>
-                <div class="periksa__act">
-                  <button type="button" class="btn btn--ghost" @click="resetTolak">Kembali</button>
-                  <button type="submit" class="btn btn--danger">Kirim Penolakan</button>
-                </div>
-              </form>
-
-              <div v-else class="periksa__act">
-                <button class="btn btn--success" :disabled="lewatBatas(detail)" @click="setujui">
-                  <i class="bi bi-check2"></i> Setujui &amp; Publikasikan
-                </button>
-                <button class="btn btn--danger" @click="formTolak = true">
-                  <i class="bi bi-x-lg"></i> Tolak
+              <div class="periksa__act">
+                <button class="btn btn--success" :disabled="lewatBatas(detail) || saving" @click="setujui">
+                  <i class="bi bi-check2"></i> Publikasikan (Buka)
                 </button>
               </div>
             </template>
 
             <template v-else-if="statusAktual(detail) === 'Aktif'">
-              <p>Lowongan sudah disetujui dan dapat dilihat alumni.</p>
+              <p>Lowongan sedang dibuka dan dapat dilihat alumni.</p>
               <div class="periksa__act">
-                <button class="btn btn--ghost" @click="tutupLowongan">
+                <button class="btn btn--ghost" :disabled="saving" @click="tutupLowongan">
                   <i class="bi bi-slash-circle"></i> Tutup Lowongan
                 </button>
               </div>
-            </template>
-
-            <template v-else-if="statusAktual(detail) === 'Ditolak'">
-              <p><b>Alasan penolakan:</b> {{ detail.alasanPenolakan || '-' }}</p>
             </template>
 
             <p v-else>
@@ -466,7 +532,8 @@ function hapus() {
             </li>
             <li>
               <i class="bi bi-geo-alt"></i>
-              <div><small>Alamat Perusahaan</small><b>{{ detailPT?.alamat || 'Alamat belum tersimpan di database.' }}</b></div>
+              <div><small>Alamat Perusahaan</small><b>{{ detailPT?.alamat || 'Alamat belum tersimpan di database.'
+                  }}</b></div>
             </li>
           </ul>
         </div>
@@ -481,36 +548,23 @@ function hapus() {
       </div>
     </div>
 
-    <!-- ========== MODAL TAMBAH ========== -->
-    <CreateLowongan
-      v-if="modal === 'tambah'"
-      :daftar-perusahaan="companies"
-      :format-tanggal="tglPanjang"
-      @simpan="simpanTambah"
-      @tutup="tutup"
-    />
+    <CreateLowongan v-if="modal === 'tambah'" :daftar-perusahaan="companies" :format-tanggal="tglPanjang"
+      @simpan="simpanTambah" @tutup="tutup" />
 
-    <!-- ========== MODAL EDIT ========== -->
-    <EditLowongan
-      v-if="modal === 'ubah' && detail"
-      :data-lowongan="detail"
-      :label-status="infoStatus(detail).label"
-      :daftar-perusahaan="companies"
-      :format-tanggal="tglPanjang"
-      @simpan="simpanUbah"
-      @tutup="tutup"
-    />
+    <EditLowongan v-if="modal === 'ubah' && detail" :data-lowongan="detail" :label-status="infoStatus(detail).label"
+      :daftar-perusahaan="companies" :format-tanggal="tglPanjang" @simpan="simpanUbah" @tutup="tutup" />
 
-    <!-- ========== MODAL HAPUS ========== -->
-    <div v-if="modal === 'hapus'" class="overlay" @click.self="tutup">
+    <div v-if="modal === 'hapus' && target" class="overlay" @click.self="tutup">
       <div class="modal modal--sm">
         <div class="m-body">
           <h3 class="plain">Hapus Lowongan?</h3>
-          <p class="confirm">Lowongan <b>{{ target.posisi }}</b> dari {{ target.perusahaan }} akan dihapus dan tidak bisa dikembalikan.</p>
+          <p class="confirm">Lowongan <b>{{ target.posisi }}</b> dari {{ target.perusahaan }} akan dihapus dan tidak
+            bisa
+            dikembalikan.</p>
         </div>
         <footer class="m-foot m-foot--end">
           <button class="btn btn--ghost" @click="tutup">Batal</button>
-          <button class="btn btn--danger" @click="hapus">Hapus</button>
+          <button class="btn btn--danger" :disabled="saving" @click="hapus">Hapus</button>
         </footer>
       </div>
     </div>
@@ -1267,7 +1321,7 @@ tbody tr:last-child td {
   gap: 0 16px;
 }
 
-.kv > div {
+.kv>div {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -1276,7 +1330,7 @@ tbody tr:last-child td {
   border-bottom: 1px solid #f1f5f9;
 }
 
-.kv > div:nth-last-child(-n + 2) {
+.kv>div:nth-last-child(-n + 2) {
   border-bottom: 0;
 }
 
@@ -1314,11 +1368,11 @@ tbody tr:last-child td {
   padding: 9px 12px;
 }
 
-.pt li + li {
+.pt li+li {
   border-top: 1px solid #eef2f8;
 }
 
-.pt li > i {
+.pt li>i {
   color: #94a3b8;
   font-size: 13px;
   margin-top: 2px;
