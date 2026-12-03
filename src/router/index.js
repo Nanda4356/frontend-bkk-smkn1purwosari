@@ -28,7 +28,7 @@ import PerusahaanLayout from '../layouts/perusahaan-layout.vue'
 import DashboardPerusahaanView from '../views/perusahaan/dashboard/index.vue'
 import DataPelamarView from '../views/perusahaan/data-pelamar/index.vue'
 import ProfilPerusahaanView from '../views/perusahaan/profile-perusahaan/index.vue'
-import LowonganPerusahaanView from '../views/perusahaan/kelola-lowongan/index.vue'
+import LowonganPerusahaanView from '../views/perusahaan/lowongan-pekerjaan/index.vue'
 import JadwalInterviewView from '../views/perusahaan/jadwal-interview/index.vue'
 import PengumumanPerusahaanView from '../views/perusahaan/pengumuman/index.vue'
 
@@ -143,5 +143,4 @@ const router = createRouter({
     },
   ],
 })
-
 export default router
