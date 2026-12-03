@@ -1,29 +1,26 @@
 <script setup>
 import { computed } from 'vue'
-import { useRoute, RouterLink } from 'vue-router'
+
+import { useRoute, useRouter, RouterLink } from 'vue-router'
+import { sesi } from './alumni/sesi-alumni'
+import { ambilLamaranSaya, halamanDetail, susunDetail } from './alumni/lamaran-alumni'
 
 const route = useRoute()
-// nanti dipakai untuk ambil data dari API Laravel: GET /api/lamaran/{id}
-const lamaranId = route.params.id
+const router = useRouter()
 
-// Data contoh. Ganti dengan response API.
-const lamaran = {
-  id: lamaranId,
-  status: 'diproses', // dikirim | diproses | selesai
-  position: 'Staff Administrasi',
-  tanggalLamar: '15 November 2026',
-  company: {
-    name: 'PT Maju Jaya',
-    location: 'Purwosari, Kab. Pasuruan',
-    website: 'www.majujaya.co.id',
-  },
-  dates: {
-    dikirim: '15 November 2026',
-    diproses: '16 November 2026',
-  },
-  pesan:
-    'Terima kasih telah melamar posisi Staff Administrasi di PT Maju Jaya. Saat ini berkas administrasi Anda sedang dalam tahap peninjauan oleh tim rekrutmen kami.',
-}
+// Hanya lamaran milik akun yang login. Selain itu kembali ke daftar,
+// dan status yang tidak cocok dengan halaman diarahkan ke halaman yang benar.
+const data = ambilLamaranSaya(sesi.value?.email, route.params.id)
+
+if (!data) router.replace('/alumni/lamaran')
+else if (halamanDetail(data) !== route.path) router.replace(halamanDetail(data))
+
+// nanti diganti API Laravel: GET /api/lamaran/{id}
+const lamaran = susunDetail(data)
+
+lamaran.pesan =
+  data?.catatan ||
+  `Terima kasih telah melamar posisi ${lamaran.position} di ${lamaran.company.name}. Lamaran Anda sedang dalam tahap peninjauan oleh perusahaan.`
 
 const rekomendasi = [
   { id: 1, title: 'Staff Admin Gudang', company: 'PT Sumber Makmur Pasuruan', type: 'Full Time', salary: 'Rp 3.2 - 3.8 jt' },
@@ -54,7 +51,7 @@ const steps = computed(() => {
   const active = order.indexOf(lamaran.status)
   const list = [
     { key: 'dikirim', title: 'Lamaran Dikirim', note: lamaran.dates.dikirim },
-    { key: 'diproses', title: 'Lamaran Diproses', note: `${lamaran.dates.diproses} (Sedang Berlangsung)` },
+    { key: 'diproses', title: 'Lamaran Diproses', note: lamaran.status === 'diproses' ? `${lamaran.dates.diproses} (Sedang Berlangsung)` : 'Menunggu diproses perusahaan' },
     { key: 'selesai', title: 'Seleksi Administrasi / Keputusan', note: 'Menunggu hasil peninjauan berkas' },
   ]
   return list.map((s, i) => ({
@@ -153,7 +150,7 @@ const steps = computed(() => {
 
       <!-- ============ KONTEN UTAMA ============ -->
       <main class="main">
-        <RouterLink to="/lamaran-saya" class="back">
+        <RouterLink to="/alumni/lamaran" class="back">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <line x1="19" y1="12" x2="5" y2="12" />
             <polyline points="12 19 5 12 12 5" />

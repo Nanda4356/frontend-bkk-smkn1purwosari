@@ -1,232 +1,101 @@
 <script setup>
-// import bgImg from '../assets/images/auth-bg.png'
-import logoImg from '../assets/images/logo bkk.png'
-
 defineProps({
-  subtitle: { type: String, default: '' },
+  // true: tombol bulat berisi ikon saja (dipakai di Sign Up)
+  compact: { type: Boolean, default: false },
 })
+
+const daftar = [
+  { nama: 'Apple', icon: 'bi-apple', kelas: 'apple' },
+  { nama: 'Google', icon: 'bi-google', kelas: 'google' },
+  { nama: 'Facebook', icon: 'bi-facebook', kelas: 'facebook' },
+]
+
+function lanjutkan(nama) {
+  // nanti dihubungkan ke login sosial di server
+  console.log('login sosial:', nama)
+}
 </script>
 
 <template>
-  <div class="auth">
-    <div class="auth__card">
-      <div class="auth__image">
-        <img :src="bgImg" alt="SMKN 1 Purwosari" />
-      </div>
-
-      <div class="auth__panel">
-        <div class="auth__content">
-          <img :src="logoImg" alt="Logo BKK" class="auth__logo" />
-          <h1>Welcome To BKK SMKN 1 Purwosari</h1>
-          <p class="auth__lead">{{ subtitle }}</p>
-
-          <slot />
-
-          <p class="auth__terms">
-            Dengan mendaftar, Anda menyetujui
-            <a href="#">Ketentuan Layanan</a> &amp; <a href="#">Kebijakan Privasi</a>
-          </p>
-        </div>
-      </div>
-    </div>
+  <div class="social" :class="{ 'social--compact': compact }">
+    <button
+      v-for="s in daftar"
+      :key="s.nama"
+      type="button"
+      class="social__btn"
+      :aria-label="`Lanjutkan dengan ${s.nama}`"
+      @click="lanjutkan(s.nama)"
+    >
+      <i class="bi" :class="[s.icon, s.kelas]" aria-hidden="true"></i>
+      <span v-if="!compact">Lanjutkan dengan {{ s.nama }}</span>
+    </button>
   </div>
 </template>
 
 <style scoped>
-.auth {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  background: #fff4e3;
-  padding: 24px;
+.social {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
-.auth__card {
-  width: 100%;
-  max-width: 980px;
-  display: grid;
-  grid-template-columns: 1fr 1.1fr;
-  gap: 8px;
-  background: #fff;
-  border-radius: 6px;
-  padding: 14px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.06);
-}
-
-.auth__image {
-  border-radius: 14px;
-  overflow: hidden;
-  min-height: 560px;
-}
-
-.auth__image img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.auth__panel {
+.social__btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px 28px;
-}
-
-.auth__content {
-  width: 100%;
-  max-width: 360px;
-  text-align: center;
-}
-
-.auth__logo {
-  width: 56px;
-  height: 56px;
-  object-fit: contain;
-  margin-bottom: 14px;
-}
-
-.auth__content h1 {
-  font-size: 26px;
-  font-weight: 500;
-  line-height: 1.2;
-  color: #111827;
-  margin-bottom: 10px;
-}
-
-.auth__lead {
-  font-size: 11px;
-  line-height: 1.6;
-  color: var(--text);
-  margin-bottom: 18px;
-}
-
-.auth__terms {
-  font-size: 10px;
-  color: var(--muted);
-  margin-top: 22px;
-}
-
-.auth__terms a {
-  color: #111827;
-  font-weight: 600;
-  text-decoration: underline;
-}
-
-@media (max-width: 820px) {
-  .auth__card {
-    grid-template-columns: 1fr;
-  }
-
-  .auth__image {
-    display: none;
-  }
-}
-</style>
-
-<!-- Gaya form dipakai bersama oleh halaman login & register (tidak scoped, class diawali "auth-") -->
-<style>
-.auth-form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  text-align: left;
-}
-
-.auth-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.auth-input {
-  display: flex;
-  align-items: center;
   gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: #111827;
   background: #fff;
   border: 1px solid #d5dbe3;
   border-radius: 6px;
-  padding: 0 10px;
-  color: #6b7280;
-  transition: border-color 0.2s, box-shadow 0.2s;
-}
-
-.auth-input:focus-within {
-  border-color: var(--blue);
-  box-shadow: 0 0 0 3px rgba(24, 125, 193, 0.12);
-}
-
-.auth-input svg {
-  flex-shrink: 0;
-}
-
-.auth-input input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  font-family: inherit;
-  font-size: 11px;
-  color: #111827;
-  padding: 10px 0;
-}
-
-.auth-input input::placeholder {
-  color: #9ca3af;
-}
-
-.auth-error {
-  font-size: 11px;
-  color: #dc2626;
-  text-align: left;
-}
-
-.auth-submit {
-  width: 100%;
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  color: #fff;
-  background: var(--blue);
-  border: 0;
-  border-radius: 6px;
-  padding: 11px;
-  margin-top: 4px;
   cursor: pointer;
   transition: background 0.2s;
 }
 
-.auth-submit:hover {
-  background: var(--blue-dark);
+.social__btn:hover {
+  background: #f8fafc;
 }
 
-.auth-switch {
-  font-size: 11px;
-  color: #111827;
-  margin-top: 14px;
+/* ketiga ikon memakai kotak dan ukuran yang sama */
+.social__btn i {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  line-height: 1;
 }
 
-.auth-switch a {
-  color: var(--blue);
-  font-weight: 600;
-  text-decoration: underline;
-}
-
-.auth-divider {
-  display: flex;
-  align-items: center;
+.social--compact {
+  flex-direction: row;
+  justify-content: center;
   gap: 12px;
-  font-size: 10px;
-  color: var(--muted);
-  margin: 14px 0;
+  margin-bottom: 10px;
 }
 
-.auth-divider::before,
-.auth-divider::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: #e5e7eb;
+.social--compact .social__btn {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.apple {
+  color: #111827;
+}
+
+.google {
+  color: #ea4335;
+}
+
+.facebook {
+  color: #1877f2;
 }
 </style>
