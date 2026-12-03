@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-// Status login alumni (simulasi). Nanti diganti data dari server.
+// Status login alumni (disinkronkan dengan data sesi / server).
 const SESI_KEY = 'bkk-sesi'
 
 export function bacaSesi() {
@@ -19,12 +19,31 @@ export function muatSesi() {
   sesi.value = bacaSesi()
 }
 
+export function simpanSesi(data) {
+  if (!data || typeof data !== 'object') {
+    hapusSesi()
+    return null
+  }
+
+  const sesiBaru = {
+    ...data,
+    email: data.email ?? data.user?.email ?? '',
+    nama: data.nama ?? data.name ?? data.user?.name ?? '',
+    role: data.role ?? data.user?.role ?? 'alumni',
+  }
+
+  sesi.value = sesiBaru
+  localStorage.setItem(SESI_KEY, JSON.stringify(sesiBaru))
+  return sesiBaru
+}
+
 export function perbaruiSesi(isi) {
-  sesi.value = { ...sesi.value, ...isi }
+  sesi.value = { ...(sesi.value ?? {}), ...isi }
   localStorage.setItem(SESI_KEY, JSON.stringify(sesi.value))
+  return sesi.value
 }
 
 export function hapusSesi() {
   localStorage.removeItem(SESI_KEY)
   sesi.value = null
-}
+} 

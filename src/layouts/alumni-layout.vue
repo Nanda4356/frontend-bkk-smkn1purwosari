@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import Api from '../api/index.ts'
 import { sesi, muatSesi, hapusSesi } from '../views/alumni/sesi-alumni'
 import { cariProfil } from '../views/alumni/profil-alumni'
 import { daftarNotifikasi, tandaiNotifikasi } from '../views/alumni/notifikasi-alumni'
@@ -8,7 +9,6 @@ import { daftarNotifikasi, tandaiNotifikasi } from '../views/alumni/notifikasi-a
 const route = useRoute()
 const router = useRouter()
 
-// Ikon notifikasi sesuai jenisnya.
 const IKON_NOTIF = {
   diproses: 'bi-clock',
   diterima: 'bi-check-lg',
@@ -19,23 +19,25 @@ const IKON_NOTIF = {
 
 const menuTerbuka = ref(false)
 const konfirmasiKeluar = ref(false)
+const keluarLoading = ref(false)
 
 muatSesi()
 
 const profil = ref(null)
 
-/* notifikasi lamaran */
 const notifBuka = ref(false)
 const notif = ref([])
 const wadahNotif = ref(null)
-const jumlahBaru = computed(() => notif.value.filter((n) => n.baru).length)
+
+const jumlahBaru = computed(() =>
+  notif.value.filter((n) => n.baru).length,
+)
 
 function muatProfil() {
   profil.value = sesi.value ? cariProfil(sesi.value.email) : null
   notif.value = sesi.value ? daftarNotifikasi(sesi.value.email) : []
 }
 
-// Muat ulang saat pindah halaman atau data sesi berubah (misalnya setelah profil disimpan).
 watch([() => route.path, sesi], muatProfil, { immediate: true })
 
 watch(
@@ -45,7 +47,9 @@ watch(
   },
 )
 
-const nama = computed(() => profil.value?.nama || sesi.value?.nama || 'Alumni')
+const nama = computed(() =>
+  profil.value?.nama || sesi.value?.nama || 'Alumni',
+)
 
 const inisial = computed(() =>
   nama.value
@@ -65,51 +69,91 @@ const menu = [
 ]
 
 function aktif(m) {
-  return m.to === '/alumni' ? route.path === '/alumni' : route.path.startsWith(m.to)
+  return m.to === '/alumni'
+    ? route.path === '/alumni'
+    : route.path.startsWith(m.to)
 }
 
-// Nama halaman pada topbar mengikuti menu yang sedang aktif.
-const halaman = computed(() => menu.find(aktif)?.label ?? 'Portal Alumni')
+const halaman = computed(() =>
+  menu.find(aktif)?.label ?? 'Portal Alumni',
+)
 
 function togelNotif() {
   muatProfil()
   notifBuka.value = !notifBuka.value
 }
 
-// Klik notifikasi: tandai dibaca lalu buka halaman detail sesuai status.
 function bukaNotif(n) {
+  if (!sesi.value) return
+
   tandaiNotifikasi(sesi.value.email, [n.id])
   notifBuka.value = false
   router.push(n.tujuan)
 }
 
 function bacaSemua() {
+  if (!sesi.value) return
+
   tandaiNotifikasi(
     sesi.value.email,
     notif.value.map((n) => n.id),
   )
+
   muatProfil()
 }
 
-function keluar() {
-  // nanti hapus token login (API Laravel: POST /api/logout)
-  konfirmasiKeluar.value = false
-  hapusSesi()
-  router.push('/login')
+async function keluar() {
+  if (keluarLoading.value) return
+
+  keluarLoading.value = true
+
+  try {
+    const token = localStorage.getItem('token')
+
+    await Api.post(
+      '/logout',
+      {},
+      {
+        headers: token
+          ? { Authorization: `Bearer ${token}` }
+          : {},
+      },
+    )
+  } catch (err) {
+    console.error('Gagal menghubungi API logout:', err)
+  } finally {
+    // Bersihkan autentikasi lokal meskipun request logout gagal.
+    localStorage.removeItem('token')
+    localStorage.removeItem('user')
+
+    hapusSesi()
+
+    profil.value = null
+    notif.value = []
+    notifBuka.value = false
+    konfirmasiKeluar.value = false
+    menuTerbuka.value = false
+
+    keluarLoading.value = false
+
+    router.replace('/login')
+  }
 }
 
 function klikLuar(e) {
-  if (wadahNotif.value && !wadahNotif.value.contains(e.target)) notifBuka.value = false
+  if (wadahNotif.value && !wadahNotif.value.contains(e.target)) {
+    notifBuka.value = false
+  }
 }
 
 function tekanTombol(e) {
   if (e.key !== 'Escape') return
+
   konfirmasiKeluar.value = false
   menuTerbuka.value = false
   notifBuka.value = false
 }
 
-// Status verifikasi dan notifikasi ikut berubah jika data diubah di tab lain.
 function sinkron() {
   muatProfil()
 }
@@ -126,6 +170,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('storage', sinkron)
 })
 </script>
+
 
 <template>
   <div class="portal">
@@ -152,14 +197,8 @@ onBeforeUnmount(() => {
 
       <p class="side__judul">Menu Navigasi</p>
       <nav class="nav">
-        <RouterLink
-          v-for="m in menu"
-          :key="m.label"
-          :to="m.to"
-          class="link"
-          :class="{ 'is-active': aktif(m) }"
-          @click="menuTerbuka = false"
-        >
+        <RouterLink v-for="m in menu" :key="m.label" :to="m.to" class="link" :class="{ 'is-active': aktif(m) }"
+          @click="menuTerbuka = false">
           <i class="bi" :class="m.icon"></i>
           {{ m.label }}
         </RouterLink>
@@ -185,14 +224,8 @@ onBeforeUnmount(() => {
         <div class="topbar__kanan">
           <!-- notifikasi -->
           <div ref="wadahNotif" class="notif">
-            <button
-              type="button"
-              class="lonceng"
-              :class="{ 'is-buka': notifBuka }"
-              aria-label="Notifikasi"
-              :aria-expanded="notifBuka"
-              @click="togelNotif"
-            >
+            <button type="button" class="lonceng" :class="{ 'is-buka': notifBuka }" aria-label="Notifikasi"
+              :aria-expanded="notifBuka" @click="togelNotif">
               <i class="bi bi-bell"></i>
               <span v-if="jumlahBaru" class="lonceng__angka">{{ jumlahBaru }}</span>
             </button>
@@ -205,19 +238,10 @@ onBeforeUnmount(() => {
 
               <ul v-if="notif.length" class="panel__daftar">
                 <li v-for="n in notif" :key="n.id">
-                  <button
-                    type="button"
-                    class="butir"
-                    :class="{ 'is-baru': n.baru }"
-                    @click="bukaNotif(n)"
-                  >
+                  <button type="button" class="butir" :class="{ 'is-baru': n.baru }" @click="bukaNotif(n)">
                     <span class="butir__ikon" :class="`butir__ikon--${n.kode}`">
-                      <i
-                        class="bi"
-                        :class="
-                          IKON_NOTIF[n.kode] || 'bi-clock'
-                        "
-                      ></i>
+                      <i class="bi" :class="IKON_NOTIF[n.kode] || 'bi-clock'
+                        "></i>
                     </span>
                     <span class="butir__isi">
                       <strong>
@@ -267,7 +291,9 @@ onBeforeUnmount(() => {
         </div>
         <footer class="konfirm__foot">
           <button type="button" class="konfirm__batal" @click="konfirmasiKeluar = false">Batal</button>
-          <button type="button" class="konfirm__ya" @click="keluar">Ya, Keluar</button>
+          <button type="button" class="konfirm__ya" :disabled="keluarLoading" @click="keluar">
+            {{ keluarLoading ? 'Mengeluarkan...' : 'Ya, Keluar' }}
+          </button>
         </footer>
       </div>
     </div>
@@ -620,7 +646,7 @@ onBeforeUnmount(() => {
   list-style: none;
 }
 
-.panel__daftar li + li {
+.panel__daftar li+li {
   border-top: 1px solid #eef2f8;
 }
 
@@ -703,7 +729,7 @@ onBeforeUnmount(() => {
   color: #0f172a;
 }
 
-.butir__isi > span {
+.butir__isi>span {
   font-size: 10.5px;
   line-height: 1.55;
   color: #475569;

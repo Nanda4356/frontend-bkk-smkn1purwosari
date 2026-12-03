@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import Api from '@/api'
 
 interface Applicant {
   id: number
@@ -9,23 +10,28 @@ interface Applicant {
   major: string
   date: string
   status: string
+  phone?: string
 }
 
-const applicants = ref<Applicant[]>([
-  { id: 1, name: 'Siti Rahmawati', nisn: '0061234567', position: 'Junior Web Developer', major: 'RPL', date: '25 Nov 2026', status: 'Menunggu Seleksi' },
-  { id: 2, name: 'Ahmad Fauzi', nisn: '0061234568', position: 'Teknisi Jaringan', major: 'TKJ', date: '24 Nov 2026', status: 'Diproses' },
-  { id: 3, name: 'Nanda Reza', nisn: '0061234569', position: 'Staff IT', major: 'PPL', date: '22 Nov 2026', status: 'Interview' },
-  { id: 4, name: 'Rizky Pratama', nisn: '0061234570', position: 'Operator Produksi', major: 'TKR', date: '20 Nov 2026', status: 'Diterima' },
-  { id: 5, name: 'Dewi Anggraini', nisn: '0061234571', position: 'Graphic Designer', major: 'DKV', date: '19 Nov 2026', status: 'Menunggu Seleksi' },
-  { id: 6, name: 'Fajar Nugroho', nisn: '0061234572', position: 'Teknisi Jaringan', major: 'TKJ', date: '18 Nov 2026', status: 'Diproses' },
-  { id: 7, name: 'Putri Wulandari', nisn: '0061234573', position: 'Staff Administrasi', major: 'AKT', date: '17 Nov 2026', status: 'Interview' },
-  { id: 8, name: 'Intan Permata', nisn: '0061234574', position: 'Graphic Designer', major: 'DKV', date: '16 Nov 2026', status: 'Diterima' },
-  { id: 9, name: 'Dimas Saputra', nisn: '0061234575', position: 'Operator Produksi', major: 'TKR', date: '15 Nov 2026', status: 'Menunggu Seleksi' },
-])
+interface LamaranResponse {
+  id: number
+  status: string
+  tanggal_lamaran?: string
+  alumni?: {
+    nama?: string
+    nisn?: string
+    jurusan?: string
+    telp?: string
+    no_telp?: string
+  }
+  lowongan?: {
+    judul?: string
+  }
+}
 
-const rejectedApplicants = ref<Applicant[]>([
-  { id: 10, name: 'Budi Santoso', nisn: '0061234576', position: 'Staff Administrasi', major: 'AKT', date: '14 Nov 2026', status: 'Ditolak' },
-])
+const applicants = ref<Applicant[]>([])
+const loading = ref(false)
+const error = ref('')
 
 const stages = [
   'Menunggu Seleksi',
@@ -40,10 +46,55 @@ const currentPage = ref(1)
 const perPage = 8
 const selectedApplicant = ref<Applicant | null>(null)
 
-const allApplicants = computed(() => [
-  ...applicants.value,
-  ...rejectedApplicants.value,
-])
+function mapStatus(status: string): string {
+  const statuses: Record<string, string> = {
+    dikirim: 'Menunggu Seleksi',
+    diproses: 'Diproses',
+    wawancara: 'Interview',
+    diterima: 'Diterima',
+    ditolak: 'Ditolak',
+  }
+
+  return statuses[status] ?? status
+}
+
+function formatDate(date?: string): string {
+  if (!date) return '-'
+
+  return new Date(date).toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
+async function fetchPelamar() {
+  loading.value = true
+  error.value = ''
+
+  try {
+    const response = await Api.get('/perusahaan/pelamar')
+    const data: LamaranResponse[] = response.data.data
+
+    applicants.value = data.map((item) => ({
+      id: item.id,
+      name: item.alumni?.nama ?? 'Nama tidak tersedia',
+      nisn: item.alumni?.nisn ?? '-',
+      position: item.lowongan?.judul ?? '-',
+      major: item.alumni?.jurusan ?? '-',
+      date: formatDate(item.tanggal_lamaran),
+      status: mapStatus(item.status),
+      phone: item.alumni?.telp ?? item.alumni?.no_telp ?? '-',
+    }))
+  } catch (err: any) {
+    error.value =
+      err.response?.data?.message ?? 'Gagal mengambil data pelamar.'
+  } finally {
+    loading.value = false
+  }
+}
+
+const allApplicants = computed(() => applicants.value)
 
 const filteredApplicants = computed(() => {
   const keyword = search.value.trim().toLowerCase()
@@ -74,7 +125,24 @@ const totalPages = computed(() =>
 )
 
 const filteredRejected = computed(() =>
-  filteredApplicants.value.filter((applicant) => applicant.status === 'Ditolak')
+  filteredApplicants.value.filter(
+    (applicant) => applicant.status === 'Ditolak'
+  )
+)
+
+const totalApplicants = computed(() => applicants.value.length)
+
+const totalSelection = computed(() =>
+  applicants.value.filter(
+    (applicant) =>
+      ['Menunggu Seleksi', 'Diproses', 'Interview'].includes(applicant.status)
+  ).length
+)
+
+const totalAccepted = computed(() =>
+  applicants.value.filter(
+    (applicant) => applicant.status === 'Diterima'
+  ).length
 )
 
 function applicantsByStage(stage: string) {
@@ -103,25 +171,9 @@ function closeDetail() {
   selectedApplicant.value = null
 }
 
-function changeStatus(applicant: Applicant, status: string) {
-  applicant.status = status
-
-  if (status === 'Ditolak') {
-    if (!rejectedApplicants.value.some((item) => item.id === applicant.id)) {
-      rejectedApplicants.value.push(applicant)
-    }
-    applicants.value = applicants.value.filter((item) => item.id !== applicant.id)
-  } else {
-    rejectedApplicants.value = rejectedApplicants.value.filter(
-      (item) => item.id !== applicant.id
-    )
-
-    if (!applicants.value.some((item) => item.id === applicant.id)) {
-      applicants.value.push(applicant)
-    }
-  }
-}
+onMounted(fetchPelamar)
 </script>
+
 
 <template>
   <div class="applicant-page">
@@ -151,7 +203,7 @@ function changeStatus(applicant: Applicant, status: string) {
         <div class="summary-icon blue">♙</div>
         <div>
           <p>Total Pelamar</p>
-          <h2>9</h2>
+          <h2>{{ totalApplicants }}</h2>
           <span class="card-note">Seluruh kandidat terdaftar</span>
         </div>
       </div>
@@ -160,7 +212,7 @@ function changeStatus(applicant: Applicant, status: string) {
         <div class="summary-icon purple">▤</div>
         <div>
           <p>Lowongan Aktif</p>
-          <h2>7</h2>
+          <h2>-</h2>
           <span class="card-note">2 lowongan draft</span>
         </div>
       </div>
@@ -169,7 +221,7 @@ function changeStatus(applicant: Applicant, status: string) {
         <div class="summary-icon orange">◷</div>
         <div>
           <p>Kandidat Seleksi</p>
-          <h2>15</h2>
+          <h2>{{ totalSelection }}</h2>
           <span class="card-note">6 menunggu seleksi</span>
         </div>
       </div>
@@ -178,7 +230,7 @@ function changeStatus(applicant: Applicant, status: string) {
         <div class="summary-icon green">✓</div>
         <div>
           <p>Kandidat Diterima</p>
-          <h2>207</h2>
+          <h2>{{ totalAccepted }}</h2>
           <span class="card-note">5 perlu verifikasi</span>
         </div>
       </div>
@@ -190,6 +242,13 @@ function changeStatus(applicant: Applicant, status: string) {
         <div>
           <h3>Daftar Kandidat</h3>
           <p>Informasi kandidat yang mendaftar</p>
+          <div v-if="loading" class="empty-column">
+            Memuat data pelamar...
+          </div>
+          <div v-else-if="error" class="empty-column">
+            {{ error }}
+            <button @click="fetchPelamar">Coba Lagi</button>
+          </div>
         </div>
         <span class="total-badge">{{ filteredApplicants.length }} kandidat</span>
       </div>
@@ -197,12 +256,8 @@ function changeStatus(applicant: Applicant, status: string) {
       <div class="filter-controls">
         <div class="search-box">
           <span>⌕</span>
-          <input
-            v-model="search"
-            type="text"
-            placeholder="Cari nama, posisi, jurusan, atau NISN..."
-            @input="currentPage = 1"
-          />
+          <input v-model="search" type="text" placeholder="Cari nama, posisi, jurusan, atau NISN..."
+            @input="currentPage = 1" />
         </div>
 
         <select v-model="selectedStatus" @change="currentPage = 1">
@@ -224,11 +279,7 @@ function changeStatus(applicant: Applicant, status: string) {
       </div>
 
       <div class="kanban-board">
-        <div
-          v-for="(stage, index) in stages"
-          :key="stage"
-          class="kanban-column"
-        >
+        <div v-for="(stage, index) in stages" :key="stage" class="kanban-column">
           <div class="column-header">
             <div class="column-heading">
               <span class="stage-dot" :class="'stage-' + index"></span>
@@ -238,18 +289,10 @@ function changeStatus(applicant: Applicant, status: string) {
           </div>
 
           <div class="column-body">
-            <div
-              v-for="applicant in applicantsByStage(stage)"
-              :key="applicant.id"
-              class="applicant-card"
-            >
+            <div v-for="applicant in applicantsByStage(stage)" :key="applicant.id" class="applicant-card">
               <div class="applicant-top">
                 <div class="avatar">{{ applicant.name.charAt(0) }}</div>
-                <button
-                  class="detail-btn"
-                  title="Lihat detail"
-                  @click="openDetail(applicant)"
-                >
+                <button class="detail-btn" title="Lihat detail" @click="openDetail(applicant)">
                   ↗
                 </button>
               </div>
@@ -265,18 +308,12 @@ function changeStatus(applicant: Applicant, status: string) {
                 <span class="date-label">◷ {{ applicant.date }}</span>
               </div>
 
-              <button
-                class="view-detail"
-                @click="openDetail(applicant)"
-              >
+              <button class="view-detail" @click="openDetail(applicant)">
                 Lihat Detail
               </button>
             </div>
 
-            <div
-              v-if="applicantsByStage(stage).length === 0"
-              class="empty-column"
-            >
+            <div v-if="applicantsByStage(stage).length === 0" class="empty-column">
               <span>Belum ada kandidat</span>
             </div>
           </div>
@@ -295,11 +332,7 @@ function changeStatus(applicant: Applicant, status: string) {
       </div>
 
       <div v-if="filteredRejected.length" class="rejected-list">
-        <div
-          v-for="applicant in filteredRejected"
-          :key="applicant.id"
-          class="rejected-card"
-        >
+        <div v-for="applicant in filteredRejected" :key="applicant.id" class="rejected-card">
           <div class="avatar rejected-avatar">
             {{ applicant.name.charAt(0) }}
           </div>
@@ -329,37 +362,23 @@ function changeStatus(applicant: Applicant, status: string) {
       </span>
 
       <div class="pagination-buttons">
-        <button
-          :disabled="currentPage <= 1"
-          @click="changePage(currentPage - 1)"
-        >
+        <button :disabled="currentPage <= 1" @click="changePage(currentPage - 1)">
           ←
         </button>
 
-        <button
-          v-for="page in totalPages"
-          :key="page"
-          :class="{ active: currentPage === page }"
-          @click="changePage(page)"
-        >
+        <button v-for="page in totalPages" :key="page" :class="{ active: currentPage === page }"
+          @click="changePage(page)">
           {{ page }}
         </button>
 
-        <button
-          :disabled="currentPage >= totalPages"
-          @click="changePage(currentPage + 1)"
-        >
+        <button :disabled="currentPage >= totalPages" @click="changePage(currentPage + 1)">
           →
         </button>
       </div>
     </section>
 
     <!-- Detail Modal -->
-    <div
-      v-if="selectedApplicant"
-      class="modal-overlay"
-      @click.self="closeDetail"
-    >
+    <div v-if="selectedApplicant" class="modal-overlay" @click.self="closeDetail">
       <div class="detail-modal">
         <div class="modal-header">
           <div>
@@ -408,11 +427,8 @@ function changeStatus(applicant: Applicant, status: string) {
 
         <div class="modal-status">
           <label for="status-select">Ubah Status Kandidat</label>
-          <select
-            id="status-select"
-            :value="selectedApplicant.status"
-            @change="changeStatus(selectedApplicant, ($event.target as HTMLSelectElement).value)"
-          >
+          <select id="status-select" :value="selectedApplicant.status"
+            @change="changeStatus(selectedApplicant, ($event.target as HTMLSelectElement).value)">
             <option>Menunggu Seleksi</option>
             <option>Diproses</option>
             <option>Interview</option>

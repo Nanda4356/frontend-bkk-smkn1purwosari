@@ -1,4 +1,5 @@
 <script setup>
+import Api from "../api/index.ts";
 import { ref } from "vue";
 import { RouterLink, RouterView, useRouter } from "vue-router";
 import logoImg from "../assets/images/logo bkk.png";
@@ -51,9 +52,19 @@ function keluar() {
   logoutModal.value = true;
 }
 
-function konfirmasiKeluar() {
-  logoutModal.value = false;
-  router.push("/login");
+async function konfirmasiKeluar() {
+  try {
+    await Api.post("/logout");
+
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+
+    logoutModal.value = false;
+
+    router.push("/login");
+  } catch (error) {
+    console.error("Logout gagal:", error.response?.data || error.message);
+  }
 }
 </script>
 
@@ -74,13 +85,8 @@ function konfirmasiKeluar() {
       <nav class="nav">
         <div v-for="g in menu" :key="g.title" class="group">
           <p class="group__title">{{ g.title }}</p>
-          <RouterLink
-            v-for="item in g.items"
-            :key="item.label"
-            v-bind="linkProps(item)"
-            class="link"
-            @click="open = false"
-          >
+          <RouterLink v-for="item in g.items" :key="item.label" v-bind="linkProps(item)" class="link"
+            @click="open = false">
             <i class="bi" :class="item.icon"></i>
             {{ item.label }}
           </RouterLink>
@@ -96,12 +102,7 @@ function konfirmasiKeluar() {
     <!-- Area konten -->
     <div class="body">
       <header class="topbar">
-        <button
-          type="button"
-          class="burger"
-          aria-label="Menu"
-          @click="open = !open"
-        >
+        <button type="button" class="burger" aria-label="Menu" @click="open = !open">
           <i class="bi bi-list"></i>
         </button>
 
@@ -128,11 +129,7 @@ function konfirmasiKeluar() {
           </div>
 
           <!-- Pop-up Konfirmasi Keluar -->
-          <div
-            v-if="logoutModal"
-            class="modal-overlay"
-            @click.self="logoutModal = false"
-          >
+          <div v-if="logoutModal" class="modal-overlay" @click.self="logoutModal = false">
             <div class="logout-modal">
               <div class="logout-modal__icon">
                 <i class="bi bi-box-arrow-right"></i>
@@ -146,19 +143,11 @@ function konfirmasiKeluar() {
               </p>
 
               <div class="logout-modal__actions">
-                <button
-                  type="button"
-                  class="btn-batal"
-                  @click="logoutModal = false"
-                >
+                <button type="button" class="btn-batal" @click="logoutModal = false">
                   Batal
                 </button>
 
-                <button
-                  type="button"
-                  class="btn-keluar"
-                  @click="konfirmasiKeluar"
-                >
+                <button type="button" class="btn-keluar" @click="konfirmasiKeluar">
                   Ya, Keluar
                 </button>
               </div>

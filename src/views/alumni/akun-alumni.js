@@ -1,31 +1,43 @@
-// Akun alumni dari halaman Sign Up (simulasi). Password sengaja tidak disimpan.
-// Nanti diganti API Laravel.
+// Akun alumni (cache lokal / data pendaftaran). Password tidak disimpan.
 const AKUN_ALUMNI_KEY = 'bkk-akun-alumni-v1'
 
 function bacaDaftar() {
   try {
-    return JSON.parse(localStorage.getItem(AKUN_ALUMNI_KEY) || '[]')
+    const data = JSON.parse(localStorage.getItem(AKUN_ALUMNI_KEY) || '[]')
+    return Array.isArray(data) ? data : []
   } catch (e) {
     return []
   }
 }
 
 export function cariAkunAlumni(email) {
-  return bacaDaftar().find((a) => a.email.toLowerCase() === email.toLowerCase()) ?? null
+  if (!email) return null
+  const target = String(email).trim().toLowerCase()
+  if (!target) return null
+
+  return (
+    bacaDaftar().find((a) => String(a?.email ?? '').trim().toLowerCase() === target) ?? null
+  )
 }
 
 export function daftarkanAlumni({ username, nisn, email }) {
   const daftar = bacaDaftar()
+  const emailBersih = String(email ?? '').trim()
+  const nisnBersih = String(nisn ?? '').trim()
 
-  if (cariAkunAlumni(email)) {
+  if (cariAkunAlumni(emailBersih)) {
     return { ok: false, pesan: 'Email sudah terdaftar. Silakan Sign In.' }
   }
 
-  if (daftar.some((a) => a.nisn === nisn)) {
+  if (nisnBersih && daftar.some((a) => String(a?.nisn ?? '').trim() === nisnBersih)) {
     return { ok: false, pesan: 'NISN sudah terdaftar.' }
   }
 
-  daftar.push({ username, nisn, email })
+  daftar.push({
+    username: String(username ?? '').trim(),
+    nisn: nisnBersih,
+    email: emailBersih,
+  })
 
   try {
     localStorage.setItem(AKUN_ALUMNI_KEY, JSON.stringify(daftar))

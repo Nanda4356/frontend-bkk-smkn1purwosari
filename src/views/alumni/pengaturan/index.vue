@@ -1,7 +1,35 @@
 <script setup>
-import { ref, computed, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { RouterLink } from 'vue-router'
-import { sesi } from '../sesi-alumni'
+import Api from '../../../api' // sesuaikan jalurnya dengan lokasi file ini
+
+/* ---------- notifikasi ---------- */
+const toast = ref('')
+let toastTimer
+
+function showToast(t) {
+  toast.value = t
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => (toast.value = ''), 3200)
+}
+
+function pesanError(error) {
+  const data = error.response?.data
+  return data?.errors ? Object.values(data.errors)[0][0] : data?.message || 'Terjadi kesalahan.'
+}
+
+onBeforeUnmount(() => clearTimeout(toastTimer))
+
+/* ---------- data akun (dari tabel users lewat /me) ---------- */
+const akun = ref(null)
+
+onMounted(async () => {
+  try {
+    akun.value = (await Api.get('/me')).data.user
+  } catch (error) {
+    showToast(pesanError(error))
+  }
+})
 
 /* ---------- ubah kata sandi ---------- */
 const form = ref({ lama: '', baru: '', konfirmasi: '' })
@@ -38,33 +66,30 @@ function kosongkan() {
   errors.value = {}
 }
 
-function simpan() {
+async function simpan() {
   if (menyimpan.value || !periksa()) return
-
   menyimpan.value = true
 
-  // Simulasi. Nanti dihubungkan ke API Laravel (PUT /api/ubah-password):
-  // server yang memeriksa kata sandi lama, kata sandi tidak disimpan di browser.
-  setTimeout(() => {
-    menyimpan.value = false
+  try {
+    await Api.put('/ubah-password', {
+      password_lama: form.value.lama,
+      password_baru: form.value.baru,
+      password_baru_confirmation: form.value.konfirmasi,
+    })
     kosongkan()
     showToast('Kata sandi berhasil diubah.')
-  }, 500)
+  } catch (error) {
+    const err = error.response?.data?.errors
+    // Petakan error Laravel ke kolom form
+    if (err?.password_lama) errors.value = { lama: err.password_lama[0] }
+    else if (err?.password_baru) errors.value = { baru: err.password_baru[0] }
+    else showToast(pesanError(error))
+  } finally {
+    menyimpan.value = false
+  }
 }
 
 const adaIsian = computed(() => Object.values(form.value).some(Boolean))
-
-/* ---------- notifikasi ---------- */
-const toast = ref('')
-let toastTimer
-
-function showToast(t) {
-  toast.value = t
-  clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => (toast.value = ''), 3200)
-}
-
-onBeforeUnmount(() => clearTimeout(toastTimer))
 </script>
 
 <template>
@@ -128,11 +153,11 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
         <dl class="rincian">
           <div>
             <dt>Nama</dt>
-            <dd>{{ sesi?.nama || '-' }}</dd>
+            <dd>{{ akun?.name || '-' }}</dd>
           </div>
           <div>
             <dt>Email Akun</dt>
-            <dd>{{ sesi?.email || '-' }}</dd>
+            <dd>{{ akun?.email || '-' }}</dd>
           </div>
           <div>
             <dt>Status Sesi</dt>
