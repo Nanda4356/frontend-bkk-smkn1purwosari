@@ -1,36 +1,33 @@
 <script setup>
-import { useRoute, RouterLink } from 'vue-router'
 import LamaranSidebar from '../components/lamaran-sidebar.vue'
 
-const route = useRoute()
-// nanti dipakai untuk ambil data dari API Laravel: GET /api/lamaran/{id}
-const lamaranId = route.params.id
+import { useRoute, useRouter, RouterLink } from 'vue-router'
+import { sesi } from './alumni/sesi-alumni'
+import { ambilLamaranSaya, halamanDetail, susunDetail } from './alumni/lamaran-alumni'
 
-// Data contoh. Ganti dengan response API.
-const lamaran = {
-  id: lamaranId,
-  position: 'Staff Administrasi',
-  tanggalLamar: '15 November 2026',
-  company: {
-    name: 'PT Maju Jaya',
-    location: 'Purwosari, Kab. Pasuruan',
-    website: 'www.majujaya.co.id',
-  },
-  riwayat: [
-    { title: 'Lamaran Dikirim', date: '15 November 2026' },
-    { title: 'Lamaran Diproses', date: '16 November 2026' },
-    { title: 'Lamaran Diterima', date: '17 November 2026', final: true },
-  ],
-  jadwal: {
-    tanggal: '20 November 2026',
-    waktu: '09.00 WIB',
-    lokasi: 'Kantor PT Maju Jaya',
-    jenis: 'Tes Tertulis dan Wawancara',
-  },
-  catatan: 'Harap hadir 15 menit sebelum jadwal dimulai dan membawa dokumen yang diperlukan.',
-  pesan:
-    'Selamat! Kamu lolos seleksi administrasi. Silakan mengikuti tes dan wawancara sesuai jadwal yang telah ditentukan.',
-}
+const route = useRoute()
+const router = useRouter()
+
+// Hanya lamaran milik akun yang login. Selain itu kembali ke daftar,
+// dan status yang tidak cocok dengan halaman diarahkan ke halaman yang benar.
+const data = ambilLamaranSaya(sesi.value?.email, route.params.id)
+
+if (!data) router.replace('/alumni/lamaran')
+else if (halamanDetail(data) !== route.path) router.replace(halamanDetail(data))
+
+// nanti diganti API Laravel: GET /api/lamaran/{id}
+const lamaran = susunDetail(data)
+
+lamaran.riwayat = [
+  { title: 'Lamaran Dikirim', date: lamaran.dates.dikirim },
+  { title: 'Lamaran Diproses', date: 'Telah diperiksa perusahaan' },
+  { title: 'Lamaran Diterima', date: lamaran.tanggalKeputusan, final: true },
+]
+
+lamaran.catatan =
+  lamaran.catatan || 'Informasi tahap berikutnya akan disampaikan oleh perusahaan.'
+
+lamaran.pesan = `Selamat! Lamaran Anda untuk posisi ${lamaran.position} di ${lamaran.company.name} diterima. Silakan mengikuti arahan dari perusahaan.`
 </script>
 
 <template>
@@ -39,7 +36,7 @@ const lamaran = {
       <LamaranSidebar :company="lamaran.company" />
 
       <main class="main">
-        <RouterLink to="/lamaran-saya" class="back">
+        <RouterLink to="/alumni/lamaran" class="back">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <line x1="19" y1="12" x2="5" y2="12" />
             <polyline points="12 19 5 12 12 5" />

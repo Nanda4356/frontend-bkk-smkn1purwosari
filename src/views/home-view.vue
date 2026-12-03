@@ -97,7 +97,6 @@ const cards = [
     <PartnerSection />
     <NewsSection />
     <CtaSection />
-    <LowonganTerbaru />
   </main>
 
   <FooterSection /> 

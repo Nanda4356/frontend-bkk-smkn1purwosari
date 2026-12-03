@@ -1,33 +1,33 @@
 <script setup>
 import { computed } from 'vue'
-import { useRoute, RouterLink } from 'vue-router'
 import LamaranSidebar from '../components/lamaran-sidebar.vue'
 
-const route = useRoute()
-// nanti dipakai untuk ambil data dari API Laravel: GET /api/lamaran/{id}
-const lamaranId = route.params.id
+import { useRoute, useRouter, RouterLink } from 'vue-router'
+import { sesi } from './alumni/sesi-alumni'
+import { ambilLamaranSaya, halamanDetail, susunDetail } from './alumni/lamaran-alumni'
 
-// Data contoh. Ganti dengan response API.
-const lamaran = {
-  id: lamaranId,
-  pelamar: 'Nanda Rezqy Agyun Putra', // nanti dari user yang login
-  position: 'Staff Administrasi',
-  tanggalLamar: '15 November 2026',
-  company: {
-    name: 'PT Maju Jaya',
-    location: 'Purwosari, Kab. Pasuruan',
-    website: 'www.majujaya.co.id',
+const route = useRoute()
+const router = useRouter()
+
+// Hanya lamaran milik akun yang login. Selain itu kembali ke daftar,
+// dan status yang tidak cocok dengan halaman diarahkan ke halaman yang benar.
+const data = ambilLamaranSaya(sesi.value?.email, route.params.id)
+
+if (!data) router.replace('/alumni/lamaran')
+else if (halamanDetail(data) !== route.path) router.replace(halamanDetail(data))
+
+// nanti diganti API Laravel: GET /api/lamaran/{id}
+const lamaran = susunDetail(data)
+
+lamaran.riwayat = [
+  { title: 'Lamaran Dikirim', note: lamaran.dates.dikirim, state: 'done' },
+  { title: 'Lamaran Diproses', note: 'Telah diperiksa perusahaan', state: 'done' },
+  {
+    title: 'Lamaran Tidak Diterima',
+    note: `${lamaran.tanggalKeputusan} • ${lamaran.catatan || 'Belum memenuhi kriteria perusahaan'}`,
+    state: 'rejected',
   },
-  riwayat: [
-    { title: 'Lamaran Dikirim', note: '15 November 2026', state: 'done' },
-    { title: 'Lamaran Diproses', note: '16 November 2026', state: 'done' },
-    {
-      title: 'Tidak Lolos Seleksi Administrasi',
-      note: '17 November 2026 • Berkas Belum Memenuhi Kriteria',
-      state: 'rejected',
-    },
-  ],
-}
+]
 
 const bannerText = computed(
   () =>
@@ -46,7 +46,7 @@ const pesan = computed(
       <LamaranSidebar :company="lamaran.company" />
 
       <main class="main">
-        <RouterLink to="/lamaran-saya" class="back">
+        <RouterLink to="/alumni/lamaran" class="back">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <line x1="19" y1="12" x2="5" y2="12" />
             <polyline points="12 19 5 12 12 5" />

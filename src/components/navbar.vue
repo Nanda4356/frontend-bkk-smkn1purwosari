@@ -1,10 +1,11 @@
-
 <script setup>
 import { ref, onMounted, onUnmounted, nextTick } from 'vue'
 import logo from '../assets/images/logo bkk.png'
+import NavbarProfil from './navbar-profil.vue'
 
 const open = ref(false)
 const activeSection = ref('beranda')
+const sudahLogin = ref(false)
 
 const links = [
   { label: 'Beranda', href: '#beranda', id: 'beranda' },
@@ -118,6 +119,7 @@ onUnmounted(() => {
           </a>
 
           <RouterLink
+            v-if="!sudahLogin"
             to="/login"
             class="btn-login navbar__login-mobile"
             @click="closeMenu"
@@ -126,12 +128,17 @@ onUnmounted(() => {
           </RouterLink>
         </nav>
 
-        <RouterLink
-          to="/login"
-          class="btn-login navbar__login-desktop"
-        >
-          Login
-        </RouterLink>
+        <!-- sebelum login: tombol Login, sesudah login: profil alumni -->
+        <div class="navbar__akun">
+          <NavbarProfil @status="sudahLogin = $event">
+            <RouterLink
+              to="/login"
+              class="btn-login navbar__login-desktop"
+            >
+              Login
+            </RouterLink>
+          </NavbarProfil>
+        </div>
 
         <button
           class="navbar__toggle"
@@ -305,6 +312,10 @@ onUnmounted(() => {
 
   .navbar__login-desktop {
     display: none;
+  }
+
+  .navbar__akun {
+    margin-left: auto;
   }
 
   .navbar__login-mobile {

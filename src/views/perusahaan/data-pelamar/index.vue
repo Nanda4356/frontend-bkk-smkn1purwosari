@@ -127,13 +127,22 @@ function changeStatus(applicant: Applicant, status: string) {
   <div class="applicant-page">
     <!-- Header Banner -->
     <header class="page-header">
+      <span class="title-icon"><i class="bi bi-people"></i></span>
       <div class="header-content">
-        <p class="eyebrow">RECRUITMENT MANAGEMENT</p>
         <h1>Data Pelamar</h1>
         <p class="subtitle">
           Kelola data kandidat dan pantau proses seleksi dengan lebih mudah.
         </p>
       </div>
+
+      <nav class="breadcrumb" aria-label="Breadcrumb">
+        <router-link to="/perusahaan" class="breadcrumb-link">
+          <i class="bi bi-house-door"></i>
+          Dashboard
+        </router-link>
+        <span class="breadcrumb-sep">/</span>
+        <strong>Data Pelamar</strong>
+      </nav>
     </header>
 
     <!-- Summary -->
@@ -421,17 +430,13 @@ function changeStatus(applicant: Applicant, status: string) {
 </template>
 
 <style scoped>
-* {
-  box-sizing: border-box;
-}
-
+/* Gaya mengikuti Dashboard Admin: kartu putih, radius 12, warna biru. */
 .applicant-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
   width: 100%;
-  min-height: 100vh;
-  padding: 30px;
-  background: #f6f8fc;
-  color: #263247;
-  font-family: Inter, "Segoe UI", sans-serif;
+  color: #0f172a;
 }
 
 .page-header,
@@ -450,225 +455,268 @@ function changeStatus(applicant: Applicant, status: string) {
   align-items: center;
 }
 
+/* JUDUL HALAMAN */
 .page-header {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-height: 155px;
-  padding: 24px 28px;
-  margin: -30px -30px 22px;
-  overflow: hidden;
-  border-radius: 0;
+  justify-content: flex-start;
+  gap: 12px;
+}
 
-  background-image:
-    linear-gradient(
-      90deg,
-      rgba(245, 249, 255, 0.96) 0%,
-      rgba(245, 249, 255, 0.78) 48%,
-      rgba(245, 249, 255, 0.12) 100%
-    ),
-    url('https://images.unsplash.com/photo-1497366754035-f200968a6e72?auto=format&fit=crop&w=1400&q=80');
-
-  background-position: center;
-  background-size: cover;
+.title-icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  font-size: 18px;
+  color: #2563eb;
+  background: #e8f0ff;
+  border-radius: 10px;
 }
 
 .eyebrow {
-  margin: 0 0 8px;
-  font-size: 10px;
+  margin: 0 0 2px;
+  font-size: 8.5px;
   font-weight: 700;
-  letter-spacing: 1.6px;
-  color: #6f85a6;
+  letter-spacing: 0.1em;
+  color: #94a3b8;
 }
 
 .page-header h1 {
   margin: 0;
-  font-size: 27px;
-  font-weight: 750;
-  color: #176dbb;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #0b1f4d;
+}
+
+.header-content {
+  flex: 1;
+  min-width: 0;
+}
+
+/* BREADCRUMB */
+.breadcrumb {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  margin-left: auto;
+  font-size: 10px;
+  color: #64748b;
+  background: #fff;
+  border: 1px solid #e8ecf2;
+  border-radius: 10px;
+}
+
+.breadcrumb-link {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #64748b;
+  text-decoration: none;
+}
+
+.breadcrumb-link:hover {
+  color: #2563eb;
+}
+
+.breadcrumb-sep {
+  color: #cbd5e1;
+}
+
+.breadcrumb strong {
+  font-weight: 700;
+  color: #0f172a;
 }
 
 .subtitle {
-  margin: 8px 0 0;
-  color: #617b9e;
-  font-size: 12px;
   max-width: 430px;
-  line-height: 1.6;
+  margin: 2px 0 0;
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: #64748b;
 }
 
-.primary-btn {
-  border: 1px solid #dfe6f1;
-  background: white;
-  color: #53647f;
-  border-radius: 9px;
-  padding: 10px 15px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.primary-btn:hover,
-.secondary-btn:hover {
-  background: #f0f4fa;
-}
-
+/* KARTU RINGKASAN */
 .summary-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 15px;
-  margin-bottom: 22px;
+  gap: 14px;
 }
 
 .summary-card {
   display: flex;
-  gap: 14px;
+  flex-direction: row-reverse;
   align-items: flex-start;
-  padding: 20px;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 16px;
   background: #fff;
-  border: 1px solid #e9edf5;
-  border-radius: 13px;
-  box-shadow: 0 3px 12px rgba(35, 55, 90, 0.025);
+  border: 1px solid #eef0f4;
+  border-radius: 12px;
 }
 
 .summary-icon {
-  width: 42px;
-  height: 42px;
   display: grid;
-  place-items: center;
-  border-radius: 11px;
-  font-size: 20px;
-  font-weight: 700;
   flex-shrink: 0;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  font-size: 13px;
+  border-radius: 8px;
 }
 
-.blue { background: #eaf2ff; color: #5486df; }
-.purple { background: #f0eaff; color: #8d6bd6; }
-.orange { background: #fff2e4; color: #df9949; }
-.green { background: #e6f7ef; color: #48a77c; }
+.blue {
+  color: #2563eb;
+  background: #e8f0ff;
+}
+
+.purple {
+  color: #7c3aed;
+  background: #ede9fe;
+}
+
+.orange {
+  color: #f97316;
+  background: #ffefe0;
+}
+
+.green {
+  color: #16a34a;
+  background: #e2f7ea;
+}
 
 .summary-card p {
-  margin: 1px 0 7px;
-  font-size: 12px;
-  color: #8592a8;
+  margin: 0 0 4px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: #64748b;
 }
 
 .summary-card h2 {
   margin: 0;
-  font-size: 25px;
-  color: #25334a;
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.1;
 }
 
 .card-note {
   display: block;
-  margin-top: 6px;
-  color: #9aa6b8;
-  font-size: 10px;
+  margin-top: 10px;
+  font-size: 9px;
+  color: #64748b;
 }
 
+/* PANEL */
 .filter-panel,
 .kanban-section,
 .rejected-section {
+  padding: 16px 18px;
   background: #fff;
-  border: 1px solid #e9edf5;
-  border-radius: 13px;
-  padding: 20px;
-  margin-bottom: 22px;
+  border: 1px solid #eef0f4;
+  border-radius: 12px;
 }
 
 .filter-title h3,
 .kanban-header h3,
 .rejected-header h3 {
   margin: 0;
-  font-size: 16px;
-  color: #29374e;
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .filter-title p,
 .rejected-header p {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: #909cb0;
+  margin: 3px 0 0;
+  font-size: 9.5px;
+  color: #64748b;
 }
 
 .total-badge,
 .column-count,
 .rejected-count {
-  background: #f0f4fa;
-  color: #71819b;
-  padding: 6px 10px;
-  border-radius: 8px;
-  font-size: 11px;
+  padding: 4px 10px;
+  font-size: 9px;
   font-weight: 700;
+  color: #1d4ed8;
+  background: #e8efff;
+  border-radius: 999px;
 }
 
 .filter-controls {
   display: flex;
-  gap: 12px;
-  margin-top: 18px;
+  gap: 10px;
+  margin-top: 14px;
 }
 
 .search-box {
   display: flex;
-  align-items: center;
-  gap: 9px;
   flex: 1;
-  border: 1px solid #e3e9f2;
-  border-radius: 9px;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
   padding: 0 12px;
-  height: 42px;
-  color: #9aa6b7;
+  color: #94a3b8;
+  background: #f5f7fb;
+  border: 1px solid #e8ecf2;
+  border-radius: 8px;
 }
 
 .search-box input {
-  border: none;
-  outline: none;
-  background: transparent;
   width: 100%;
-  font-size: 12px;
-  color: #36445b;
+  font-family: inherit;
+  font-size: 11px;
+  color: #0f172a;
+  background: transparent;
+  border: 0;
+  outline: 0;
 }
 
 .filter-controls select,
 .modal-status select {
-  height: 42px;
+  height: 36px;
   padding: 0 12px;
-  border: 1px solid #e3e9f2;
-  border-radius: 9px;
-  background: white;
-  color: #5e6c82;
-  font-size: 12px;
-  outline: none;
+  font-family: inherit;
+  font-size: 11px;
+  color: #475569;
+  background: #f5f7fb;
+  border: 1px solid #e8ecf2;
+  border-radius: 8px;
+  outline: 0;
 }
 
+/* PIPELINE */
 .kanban-header {
   justify-content: flex-start;
-  gap: 12px;
-  margin-bottom: 18px;
+  gap: 10px;
+  margin-bottom: 14px;
 }
 
 .kanban-description {
-  font-size: 11px;
-  color: #98a4b7;
+  font-size: 9.5px;
+  color: #64748b;
 }
 
 .kanban-board {
   display: grid;
-  grid-template-columns: repeat(4, minmax(220px, 1fr));
-  gap: 13px;
+  grid-template-columns: repeat(4, minmax(210px, 1fr));
+  gap: 12px;
+  padding-bottom: 4px;
   overflow-x: auto;
-  padding-bottom: 5px;
 }
 
 .kanban-column {
-  min-width: 220px;
-  background: #f8f9fc;
-  border: 1px solid #edf0f6;
-  border-radius: 11px;
+  min-width: 210px;
   overflow: hidden;
+  background: #f8fafd;
+  border: 1px solid #eef0f4;
+  border-radius: 10px;
 }
 
 .column-header {
-  padding: 14px;
-  border-bottom: 1px solid #e9edf4;
+  padding: 12px 14px;
+  border-bottom: 1px solid #eef0f4;
 }
 
 .column-heading {
@@ -679,9 +727,9 @@ function changeStatus(applicant: Applicant, status: string) {
 
 .column-heading h4 {
   margin: 0;
-  font-size: 11px;
-  color: #59677d;
+  font-size: 10.5px;
   font-weight: 700;
+  color: #334155;
 }
 
 .stage-dot {
@@ -690,32 +738,45 @@ function changeStatus(applicant: Applicant, status: string) {
   border-radius: 50%;
 }
 
-.stage-0 { background: #e5a04c; }
-.stage-1 { background: #6493e6; }
-.stage-2 { background: #9674d9; }
-.stage-3 { background: #55b28b; }
+.stage-0 {
+  background: #f59e0b;
+}
+
+.stage-1 {
+  background: #2563eb;
+}
+
+.stage-2 {
+  background: #7c3aed;
+}
+
+.stage-3 {
+  background: #16a34a;
+}
 
 .column-count {
-  padding: 4px 8px;
-  font-size: 10px;
+  padding: 3px 8px;
+  font-size: 9px;
 }
 
 .column-body {
-  padding: 10px;
   min-height: 110px;
+  padding: 10px;
 }
 
 .applicant-card {
-  background: white;
-  border: 1px solid #e9edf4;
-  border-radius: 10px;
-  padding: 13px;
+  padding: 12px;
   margin-bottom: 10px;
-  transition: box-shadow 0.2s, transform 0.2s;
+  background: #fff;
+  border: 1px solid #eef0f4;
+  border-radius: 10px;
+  transition:
+    box-shadow 0.2s,
+    transform 0.2s;
 }
 
 .applicant-card:hover {
-  box-shadow: 0 5px 15px rgba(40, 60, 90, 0.07);
+  box-shadow: 0 6px 16px rgba(29, 78, 216, 0.08);
   transform: translateY(-1px);
 }
 
@@ -725,127 +786,127 @@ function changeStatus(applicant: Applicant, status: string) {
 
 .avatar {
   display: grid;
-  place-items: center;
-  width: 35px;
-  height: 35px;
-  border-radius: 10px;
-  background: #edf2ff;
-  color: #6488d5;
-  font-weight: 700;
-  font-size: 13px;
   flex-shrink: 0;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #2563eb;
+  background: #e8f0ff;
+  border-radius: 50%;
 }
 
 .detail-btn {
-  width: 28px;
-  height: 28px;
   display: grid;
   place-items: center;
-  border: none;
-  border-radius: 7px;
-  background: #f3f6fb;
-  color: #8290a5;
+  width: 26px;
+  height: 26px;
+  color: #64748b;
+  background: #f5f7fb;
+  border: 1px solid #e8ecf2;
+  border-radius: 8px;
   cursor: pointer;
 }
 
 .detail-btn:hover {
-  background: #e8eef8;
-  color: #507ac6;
+  color: #2563eb;
+  background: #eaf1fe;
 }
 
 .applicant-card h4,
 .rejected-info h4 {
   margin: 0;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
-  color: #344158;
+  color: #0f172a;
 }
 
 .applicant-position {
-  margin: 5px 0 10px;
-  font-size: 11px;
-  color: #8996aa;
+  margin: 3px 0 10px;
+  font-size: 10px;
+  color: #64748b;
 }
 
 .applicant-tags {
   display: flex;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .tag {
-  background: #f0f3f9;
-  color: #7b8aa0;
-  border-radius: 5px;
-  padding: 5px 8px;
-  font-size: 10px;
+  padding: 3px 9px;
+  font-size: 9px;
+  font-weight: 600;
+  color: #1d4ed8;
+  background: #e8efff;
+  border-radius: 999px;
 }
 
 .card-footer {
   justify-content: flex-start;
-  border-top: 1px solid #f0f2f7;
   padding-top: 10px;
+  border-top: 1px solid #f3f5f8;
 }
 
 .date-label {
-  color: #9aa6b7;
-  font-size: 10px;
+  font-size: 9px;
+  color: #94a3b8;
 }
 
 .view-detail {
-  margin-top: 10px;
   width: 100%;
-  padding: 8px;
-  border: 1px solid #e9edf4;
-  border-radius: 7px;
-  background: white;
-  color: #71819a;
+  padding: 7px;
+  margin-top: 10px;
+  font-family: inherit;
   font-size: 10px;
+  font-weight: 600;
+  color: #2563eb;
+  background: #eaf1fe;
+  border: 0;
+  border-radius: 8px;
   cursor: pointer;
 }
 
 .view-detail:hover {
-  background: #f5f8fd;
+  background: #dbe8ff;
 }
 
 .empty-column {
-  padding: 25px 10px;
+  padding: 24px 10px;
+  font-size: 10px;
   text-align: center;
-  color: #a1adbd;
-  font-size: 11px;
+  color: #94a3b8;
 }
 
-.rejected-section {
-  background: #fff;
-}
-
+/* KANDIDAT DITOLAK */
 .rejected-header {
-  margin-bottom: 15px;
+  margin-bottom: 14px;
 }
 
 .rejected-count {
-  background: #fff0f0;
-  color: #d47b7b;
+  color: #b91c1c;
+  background: #fee2e2;
 }
 
 .rejected-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .rejected-card {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px;
-  border: 1px solid #f0e9e9;
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid #eef0f4;
   border-radius: 10px;
-  background: #fffdfd;
 }
 
 .rejected-avatar {
-  background: #fff0f0;
-  color: #cf7777;
+  color: #dc2626;
+  background: #fee2e2;
 }
 
 .rejected-info {
@@ -853,23 +914,24 @@ function changeStatus(applicant: Applicant, status: string) {
 }
 
 .rejected-info p {
-  margin: 5px 0;
-  font-size: 11px;
-  color: #8e9aae;
+  margin: 3px 0;
+  font-size: 10px;
+  color: #64748b;
 }
 
 .empty-rejected {
-  padding: 20px;
+  padding: 18px;
+  font-size: 10.5px;
   text-align: center;
-  color: #9ba7b8;
-  font-size: 12px;
+  color: #94a3b8;
 }
 
+/* NOMOR HALAMAN */
 .pagination {
   flex-wrap: wrap;
   gap: 12px;
-  font-size: 11px;
-  color: #8a98ac;
+  font-size: 10px;
+  color: #64748b;
 }
 
 .pagination-buttons {
@@ -880,94 +942,103 @@ function changeStatus(applicant: Applicant, status: string) {
 .pagination-buttons button {
   min-width: 30px;
   height: 30px;
-  border: 1px solid #e4eaf2;
-  border-radius: 7px;
-  background: white;
-  color: #7b8ba1;
+  font-family: inherit;
+  font-size: 11px;
+  color: #475569;
+  background: #fff;
+  border: 1px solid #e8ecf2;
+  border-radius: 8px;
   cursor: pointer;
 }
 
+.pagination-buttons button:hover:not(:disabled) {
+  color: #2563eb;
+  border-color: #2563eb;
+}
+
 .pagination-buttons button.active {
-  background: #527fd0;
-  border-color: #527fd0;
-  color: white;
+  color: #fff;
+  background: #2563eb;
+  border-color: #2563eb;
 }
 
 .pagination-buttons button:disabled {
-  opacity: 0.4;
   cursor: not-allowed;
+  opacity: 0.4;
 }
 
-/* Modal */
+/* MODAL */
 .modal-overlay {
   position: fixed;
   inset: 0;
-  z-index: 100;
+  z-index: 1000;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
-  background: rgba(29, 41, 61, 0.4);
-  backdrop-filter: blur(3px);
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.45);
 }
 
 .detail-modal {
+  box-sizing: border-box;
   width: 100%;
-  max-width: 460px;
+  max-width: 440px;
   max-height: 90vh;
+  padding: 22px 24px;
   overflow-y: auto;
-  background: white;
+  background: #fff;
   border-radius: 16px;
-  padding: 24px;
-  box-shadow: 0 15px 50px rgba(20, 35, 60, 0.16);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
 }
 
 .modal-header {
   align-items: flex-start;
 }
 
+.modal-header .eyebrow {
+  color: #64748b;
+}
+
 .modal-header h2 {
   margin: 0;
-  font-size: 19px;
-  color: #2a3850;
+  font-size: 14px;
+  font-weight: 700;
 }
 
 .modal-close {
-  border: none;
-  background: #f2f5f9;
+  width: 28px;
+  height: 28px;
+  font-size: 18px;
+  color: #64748b;
+  background: #f5f7fb;
+  border: 0;
   border-radius: 8px;
-  width: 32px;
-  height: 32px;
-  color: #8491a5;
-  font-size: 20px;
   cursor: pointer;
 }
 
 .modal-profile {
   justify-content: flex-start;
   gap: 12px;
-  padding: 20px 0;
-  margin-top: 10px;
-  border-bottom: 1px solid #edf0f5;
+  padding: 16px 0;
+  margin-top: 8px;
+  border-bottom: 1px solid #eef0f4;
 }
 
 .avatar.large {
-  width: 48px;
-  height: 48px;
-  border-radius: 13px;
-  font-size: 18px;
+  width: 44px;
+  height: 44px;
+  font-size: 15px;
 }
 
 .modal-profile h3 {
   margin: 0;
-  font-size: 14px;
-  color: #344158;
+  font-size: 12.5px;
 }
 
 .modal-profile p {
-  margin: 5px 0 0;
-  font-size: 12px;
-  color: #8b98aa;
+  margin: 3px 0 0;
+  font-size: 10.5px;
+  color: #64748b;
 }
 
 .detail-list {
@@ -979,32 +1050,32 @@ function changeStatus(applicant: Applicant, status: string) {
   display: flex;
   justify-content: space-between;
   gap: 15px;
-  padding: 13px 0;
-  border-bottom: 1px solid #f0f2f6;
+  padding: 11px 0;
+  border-bottom: 1px solid #f3f5f8;
 }
 
 .detail-item span {
-  font-size: 11px;
-  color: #8b98aa;
+  font-size: 10px;
+  color: #64748b;
 }
 
 .detail-item strong {
+  font-size: 10.5px;
   text-align: right;
-  font-size: 11px;
-  color: #44536a;
+  color: #1e293b;
 }
 
 .modal-status {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  margin-top: 18px;
+  gap: 6px;
+  margin-top: 16px;
 }
 
 .modal-status label {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
-  color: #71819a;
+  color: #475569;
 }
 
 .modal-status select {
@@ -1013,63 +1084,43 @@ function changeStatus(applicant: Applicant, status: string) {
 
 .modal-actions {
   justify-content: flex-end;
-  margin-top: 20px;
+  margin-top: 18px;
 }
 
 .secondary-btn {
-  border: 1px solid #e3e9f2;
+  padding: 8px 16px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: #334155;
+  background: #fff;
+  border: 1px solid #dbe3f0;
   border-radius: 8px;
-  background: white;
-  color: #697991;
-  padding: 9px 18px;
-  font-size: 12px;
   cursor: pointer;
 }
 
-/* Responsive */
-@media (max-width: 1100px) {
+.secondary-btn:hover {
+  background: #f8fafc;
+}
+
+/* RESPONSIF */
+@media (max-width: 960px) {
   .summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .kanban-board {
-    grid-template-columns: repeat(4, minmax(230px, 1fr));
   }
 }
 
 @media (max-width: 650px) {
-  .applicant-page {
-    padding: 17px;
-  }
-
   .page-header {
-    min-height: 125px;
-    padding: 20px;
-    align-items: flex-start;
+    flex-wrap: wrap;
   }
 
-  .page-header h1 {
-    font-size: 23px;
+  .breadcrumb {
+    margin-left: 0;
   }
 
   .summary-grid {
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
-
-  .summary-card {
-    padding: 13px;
-    gap: 10px;
-  }
-
-  .summary-icon {
-    width: 34px;
-    height: 34px;
-    font-size: 16px;
-  }
-
-  .summary-card h2 {
-    font-size: 21px;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .filter-controls {
@@ -1081,13 +1132,13 @@ function changeStatus(applicant: Applicant, status: string) {
   }
 
   .filter-title {
-    gap: 10px;
     align-items: flex-start;
+    gap: 10px;
   }
 
   .pagination {
-    align-items: flex-start;
     flex-direction: column;
+    align-items: flex-start;
   }
 
   .detail-modal {

@@ -1,0 +1,544 @@
+<script setup>
+import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
+import { RouterLink, RouterView, useRouter } from 'vue-router'
+import logoImg from '../assets/images/logo bkk.png'
+
+const router = useRouter()
+const open = ref(false)
+
+const menu = [
+  {
+    title: 'UTAMA',
+    items: [
+      { label: 'Dashboard', icon: 'bi-grid', to: '/perusahaan', exact: true },
+      { label: 'Data Pelamar', icon: 'bi-people', to: '/perusahaan/data-pelamar' },
+    ],
+  },
+  {
+    title: 'REKRUTMEN & OPERASIONAL',
+    items: [
+      { label: 'Kelola Lowongan', icon: 'bi-briefcase', to: '/perusahaan/lowongan-kerja' },
+      { label: 'Jadwal Interview', icon: 'bi-calendar-event', to: '/perusahaan/jadwal-interview' },
+    ],
+  },
+  {
+    title: 'PENGATURAN & INFORMASI',
+    items: [
+      { label: 'Profil Perusahaan', icon: 'bi-building', to: '/perusahaan/profil' },
+      { label: 'Pengumuman', icon: 'bi-megaphone', to: '/perusahaan/pengumuman' },
+    ],
+  },
+]
+
+// Nama perusahaan dari sesi login (simulasi). Nanti dari API Laravel.
+function bacaSesi() {
+  try {
+    const sesi = JSON.parse(localStorage.getItem('bkk-sesi') || 'null')
+    return sesi?.role === 'perusahaan' ? sesi : null
+  } catch (e) {
+    return null
+  }
+}
+
+const namaPerusahaan = computed(() => bacaSesi()?.nama || 'Perusahaan')
+
+const inisial = computed(() =>
+  namaPerusahaan.value
+    .replace(/^(pt|cv|ud|pd)\.?\s+/i, '')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((k) => k[0])
+    .join('')
+    .toUpperCase(),
+)
+
+// Dashboard hanya menyala di /perusahaan persis.
+// Menu lain tetap menyala di sub-halamannya, mis. /perusahaan/lowongan/tambah.
+const linkProps = (item) =>
+  item.exact
+    ? { to: item.to, exactActiveClass: 'is-active' }
+    : { to: item.to, activeClass: 'is-active' }
+
+/* ---------- konfirmasi keluar ---------- */
+const konfirmasiKeluar = ref(false)
+const tombolBatal = ref(null)
+
+async function bukaKeluar() {
+  open.value = false
+  konfirmasiKeluar.value = true
+  await nextTick()
+  tombolBatal.value?.focus()
+}
+
+function batalKeluar() {
+  konfirmasiKeluar.value = false
+}
+
+function keluar() {
+  // nanti hapus token login (API Laravel: POST /api/logout)
+  konfirmasiKeluar.value = false
+
+  try {
+    localStorage.removeItem('bkk-sesi')
+  } catch (e) {}
+
+  router.push('/login')
+}
+
+// Tombol Esc menutup pop-up.
+function tekanTombol(e) {
+  if (e.key === 'Escape') batalKeluar()
+}
+
+onMounted(() => window.addEventListener('keydown', tekanTombol))
+onBeforeUnmount(() => window.removeEventListener('keydown', tekanTombol))
+</script>
+
+<template>
+  <div class="perusahaan">
+    <div v-if="open" class="backdrop" @click="open = false"></div>
+
+    <!-- Sidebar -->
+    <aside class="side" :class="{ open }">
+      <div class="brand">
+        <img :src="logoImg" alt="Logo BKK" />
+        <div class="brand__text">
+          <strong>Bursa Kerja Khusus</strong>
+          <small>SMKN 1 Purwosari</small>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <div v-for="g in menu" :key="g.title" class="group">
+          <p class="group__title">{{ g.title }}</p>
+          <RouterLink
+            v-for="item in g.items"
+            :key="item.label"
+            v-bind="linkProps(item)"
+            class="link"
+            @click="open = false"
+          >
+            <i class="bi" :class="item.icon"></i>
+            {{ item.label }}
+          </RouterLink>
+        </div>
+      </nav>
+
+      <button type="button" class="logout" @click="bukaKeluar">
+        <i class="bi bi-box-arrow-left"></i>
+        Keluar
+      </button>
+    </aside>
+
+    <!-- Area konten -->
+    <div class="body">
+      <header class="topbar">
+        <button type="button" class="burger" aria-label="Menu" @click="open = !open">
+          <i class="bi bi-list"></i>
+        </button>
+
+        <label class="search">
+          <i class="bi bi-search"></i>
+          <input type="search" placeholder="Cari pelamar atau lowongan..." />
+        </label>
+
+        <div class="topbar__right">
+          <button type="button" class="icon-btn" aria-label="Pesan">
+            <i class="bi bi-envelope"></i>
+          </button>
+          <button type="button" class="icon-btn" aria-label="Notifikasi">
+            <i class="bi bi-bell"></i>
+            <span class="dot"></span>
+          </button>
+
+          <div class="profile">
+          <span class="avatar">{{ inisial }}</span>
+          <div class="profile__text">
+            <strong>{{ namaPerusahaan }}</strong>
+            <small>Perusahaan Mitra</small>
+          </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="content">
+        <RouterView />
+      </main>
+    </div>
+
+    <!-- Konfirmasi keluar -->
+    <div v-if="konfirmasiKeluar" class="konfirm" @click.self="batalKeluar">
+      <div class="konfirm__box" role="dialog" aria-modal="true" aria-labelledby="judul-keluar">
+        <div class="konfirm__body">
+          <h3 id="judul-keluar">Keluar dari Akun?</h3>
+          <p>Anda perlu login lagi untuk membuka halaman perusahaan.</p>
+        </div>
+        <footer class="konfirm__foot">
+          <button ref="tombolBatal" type="button" class="konfirm__btn konfirm__btn--batal" @click="batalKeluar">
+            Batal
+          </button>
+          <button type="button" class="konfirm__btn konfirm__btn--keluar" @click="keluar">
+            Ya, Keluar
+          </button>
+        </footer>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.perusahaan {
+  display: grid;
+  grid-template-columns: 210px 1fr;
+  min-height: 100vh;
+  background: #F6FBFF;
+  color: #0f172a;
+}
+
+/* ---------- Sidebar ---------- */
+.side {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-right: 1px solid #eef0f4;
+  padding: 16px 12px;
+  overflow-y: auto;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 0 16px;
+}
+
+.brand img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.brand__text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+}
+
+.brand strong {
+  display: block;
+  font-size: 11px;
+  line-height: 1.2;
+  color: #0b2a6f;
+  white-space: nowrap;
+}
+
+.brand small {
+  font-size: 9px;
+  line-height: 1.2;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.group {
+  margin-bottom: 14px;
+}
+
+.group__title {
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+  padding: 0 8px;
+  margin-bottom: 6px;
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #475569;
+  padding: 9px 10px;
+  border-radius: 8px;
+  transition: background 0.15s, color 0.15s;
+}
+
+.link i {
+  font-size: 13px;
+}
+
+.link:hover {
+  background: #f1f5f9;
+}
+
+.link.is-active {
+  background: #eaf1fe;
+  color: #1d4ed8;
+  font-weight: 600;
+}
+
+.logout {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: #dc2626;
+  background: #fef2f2;
+  border: 0;
+  border-radius: 8px;
+  padding: 10px;
+  cursor: pointer;
+}
+
+.logout:hover {
+  background: #fee2e2;
+}
+
+/* ---------- Topbar ---------- */
+.body {
+  min-width: 0;
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: #fff;
+  border-bottom: 1px solid #eef0f4;
+  padding: 10px 22px;
+}
+
+.burger {
+  display: none;
+  background: none;
+  border: 0;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 280px;
+  max-width: 100%;
+  background: #f5f7fb;
+  border: 1px solid #e8ecf2;
+  border-radius: 8px;
+  padding: 0 12px;
+  color: #94a3b8;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 11px;
+  padding: 9px 0;
+}
+
+.topbar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.icon-btn {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  border: 1px solid #e8ecf2;
+  border-radius: 8px;
+  color: #475569;
+  cursor: pointer;
+}
+
+.dot {
+  position: absolute;
+  top: 6px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ef4444;
+}
+
+.profile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+}
+
+.avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  background: #2563eb;
+  border-radius: 50%;
+}
+
+.profile__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.profile__text strong {
+  font-size: 10.5px;
+  line-height: 1.2;
+}
+
+.profile__text small {
+  font-size: 9px;
+  line-height: 1.2;
+  color: #64748b;
+}
+
+.content {
+  padding: 22px;
+}
+
+/* ---------- Konfirmasi keluar ---------- */
+.konfirm {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.konfirm__box {
+  width: 100%;
+  max-width: 360px;
+  overflow: hidden;
+  background: #fff;
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.25);
+}
+
+.konfirm__body {
+  padding: 22px 24px;
+}
+
+.konfirm__body h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.konfirm__body p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #475569;
+}
+
+.konfirm__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 24px;
+  background: #fafbfe;
+  border-top: 1px solid #eef2f8;
+}
+
+.konfirm__btn {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 8px 14px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.konfirm__btn--batal {
+  color: #334155;
+  background: #fff;
+  border-color: #dbe3f0;
+}
+
+.konfirm__btn--batal:hover {
+  background: #f8fafc;
+}
+
+.konfirm__btn--keluar {
+  color: #fff;
+  background: #ef4444;
+}
+
+.konfirm__btn--keluar:hover {
+  background: #dc2626;
+}
+
+/* ---------- Responsif ---------- */
+@media (max-width: 960px) {
+  .perusahaan {
+    grid-template-columns: 1fr;
+  }
+
+  .side {
+    position: fixed;
+    z-index: 30;
+    left: 0;
+    width: 230px;
+    transform: translateX(-100%);
+    transition: transform 0.25s;
+  }
+
+  .side.open {
+    transform: translateX(0);
+  }
+
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    background: rgba(15, 23, 42, 0.4);
+  }
+
+  .burger {
+    display: block;
+  }
+
+  .profile__text {
+    display: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .search {
+    flex: 1;
+    width: auto;
+  }
+}
+</style>
