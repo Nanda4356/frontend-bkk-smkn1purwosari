@@ -53,13 +53,6 @@ const img = (name) => new URL(`../../assets/images/${name}`, import.meta.url).hr
           Berita dan informasi terbaru seputar kegiatan, lowongan, dan
           pengembangan karier alumni.
         </p>
-        <a href="#semua-berita" class="news__btn">
-          Lihat semua Berita
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="5" y1="12" x2="19" y2="12" />
-            <polyline points="12 5 19 12 12 19" />
-          </svg>
-        </a>
       </div>
 
       <article v-for="n in latest" :key="n.id" class="card">
@@ -69,17 +62,13 @@ const img = (name) => new URL(`../../assets/images/${name}`, import.meta.url).hr
         </div>
         <h3>{{ n.title }}</h3>
         <div class="card__foot">
-          <span class="date">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10z" />
-            </svg>
-            {{ n.date }}
-          </span>
-          <svg class="arrow" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="5" y1="12" x2="19" y2="12" />
-            <polyline points="12 5 19 12 12 19" />
-          </svg>
-        </div>
+  <span class="date">
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
+      <path d="M19 4h-1V2h-2v2H8V2H6v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm0 16H5V10h14v10z" />
+    </svg>
+    {{ n.date }}
+  </span>
+</div>
       </article>
     </div>
 
@@ -94,19 +83,11 @@ const img = (name) => new URL(`../../assets/images/${name}`, import.meta.url).hr
         <span class="eyebrow"><i></i>BERITA UTAMA</span>
         <h3>{{ featured.title }}</h3>
         <p>{{ featured.excerpt }}</p>
-        <a href="#berita-utama" class="featured__link">
-          Baca Selengkapnya
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="5" y1="12" x2="19" y2="12" />
-            <polyline points="12 5 19 12 12 19" />
-          </svg>
-        </a>
       </div>
 
       <aside class="others">
         <div class="others__head">
           <strong>Berita lainnya</strong>
-          <a href="#semua-berita">Lihat Semua ›</a>
         </div>
 
         <a v-for="o in others" :key="o.id" :href="`#berita-${o.id}`" class="other">
@@ -306,15 +287,6 @@ const img = (name) => new URL(`../../assets/images/${name}`, import.meta.url).hr
   line-height: 1.7;
   color: var(--text);
   margin-bottom: 14px;
-}
-
-.featured__link {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--blue);
 }
 
 .others {

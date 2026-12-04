@@ -1,4 +1,5 @@
 <script setup>
+import { RouterLink } from 'vue-router'
 // Data contoh. Nanti ganti dengan data dari API Laravel (GET /api/lowongan)
 const jobs = [
   {
@@ -83,26 +84,26 @@ const logoUrl = (name) => new URL(`../../assets/images/${name}`, import.meta.url
                 Tutup {{ j.deadline }}
               </span>
 
-              <a :href="`#lowongan-${j.id}`" class="job__btn">
-                Lihat Detail
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                  <line x1="5" y1="12" x2="19" y2="12" />
-                  <polyline points="12 5 19 12 12 19" />
-                </svg>
-              </a>
+             <RouterLink :to="`/lowongan/${j.id}`" class="job__btn">
+  Lihat Detail
+  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="5" y1="12" x2="19" y2="12" />
+    <polyline points="12 5 19 12 12 19" />
+  </svg>
+</RouterLink>
             </div>
           </div>
         </article>
       </div>
 
       <div class="jobs__more">
-        <a href="#semua-lowongan" class="jobs__all">
-          Lihat Semua Lowongan
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="5" y1="12" x2="19" y2="12" />
-            <polyline points="12 5 19 12 12 19" />
-          </svg>
-        </a>
+     <RouterLink to="/lowongan" class="jobs__all">
+  Lihat Semua Lowongan
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="5" y1="12" x2="19" y2="12" />
+    <polyline points="12 5 19 12 12 19" />
+  </svg>
+</RouterLink>
       </div>
     </div>
   </section>

@@ -1,9 +1,11 @@
 <script setup>
+import { RouterLink } from 'vue-router'
+
 defineProps({
   title: { type: String, required: true },
   description: { type: String, required: true },
   linkText: { type: String, default: 'Lihat Selengkapnya' },
-  href: { type: String, default: '#' },
+  href: { type: String, default: '/' },
   color: { type: String, default: 'blue' },
 })
 </script>
@@ -17,7 +19,9 @@ defineProps({
     <div class="card__body">
       <h3>{{ title }}</h3>
       <p>{{ description }}</p>
-      <a :href="href" class="card__link">{{ linkText }} →</a>
+     <RouterLink :to="href" class="card__link">
+  {{ linkText }} →
+</RouterLink>
     </div>
   </article>
 </template>
