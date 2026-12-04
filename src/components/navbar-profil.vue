@@ -3,18 +3,34 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { daftarNotifikasi, tandaiNotifikasi } from '../views/alumni/notifikasi-alumni'
 
-// Sesi dibuat oleh halaman Sign In (simulasi, belum dari server).
 const SESI_KEY = 'bkk-sesi'
 
 function bacaSesi() {
   try {
     const s = JSON.parse(localStorage.getItem(SESI_KEY) || 'null')
-    if (s && s.role === 'alumni') {
-      // profil dianggap lengkap jika sudah ada di Data Alumni
-      const daftar = JSON.parse(localStorage.getItem('bkk-alumni-v3') || '[]')
-      const profil = daftar.find((a) => a.email?.toLowerCase() === s.email.toLowerCase())
+    if (!s) return null
 
-      return { ...s, nama: profil?.nama || s.nama, profilLengkap: !!profil }
+    if (s.role === 'alumni') {
+      const daftar = JSON.parse(localStorage.getItem('bkk-alumni-v3') || '[]')
+      const profil = daftar.find((a) => a.email?.toLowerCase() === s.email?.toLowerCase())
+
+      return {
+        ...s,
+        role: 'alumni',
+        nama: profil?.nama || s.nama || 'Alumni',
+        email: profil?.email || s.email || '',
+        profilLengkap: !!profil,
+      }
+    }
+
+    if (s.role === 'admin') {
+      return {
+        ...s,
+        role: 'admin',
+        nama: s.nama || s.name || 'Admin BKK',
+        email: s.email || 'admin@smkn1purwosari.sch.id',
+        profilLengkap: true,
+      }
     }
   } catch (e) {}
 
@@ -22,8 +38,10 @@ function bacaSesi() {
 }
 
 const sesi = ref(bacaSesi())
+const isAdmin = computed(() => sesi.value?.role === 'admin')
+const isAlumni = computed(() => sesi.value?.role === 'alumni')
 
-// Dua huruf pertama dari nama, misalnya "Nanda Rezqy" menjadi "NR".
+// Dua huruf pertama dari nama alumni, misalnya "Nanda Rezqy" -> "NR".
 const inisial = computed(() =>
   (sesi.value?.nama || 'Alumni')
     .trim()
@@ -34,26 +52,29 @@ const inisial = computed(() =>
     .toUpperCase(),
 )
 
-// Pop-up langsung terbuka kalau profil belum lengkap.
-const popup = ref(!!sesi.value && !sesi.value.profilLengkap)
+// Pop-up profil alumni (muncul otomatis jika profil belum lengkap)
+const popup = ref(!!sesi.value && isAlumni.value && !sesi.value.profilLengkap)
+// Jendela mengambang profil admin (muncul saat badge profil admin diklik)
+const adminMenuBuka = ref(false)
+
 const wadah = ref(null)
 
-// Notifikasi lamaran (status Diproses, Diterima, Ditolak).
+// Notifikasi lamaran (khusus alumni)
 const notifBuka = ref(false)
 const notif = ref([])
 const jumlahBaru = computed(() => notif.value.filter((n) => n.baru).length)
 
 function muatNotif() {
-  notif.value = sesi.value ? daftarNotifikasi(sesi.value.email) : []
+  notif.value = isAlumni.value && sesi.value?.email ? daftarNotifikasi(sesi.value.email) : []
 }
 
 function togelNotif() {
   popup.value = false
+  adminMenuBuka.value = false
   muatNotif()
   notifBuka.value = !notifBuka.value
 }
 
-// Klik notifikasi: tandai dibaca lalu buka halaman detail sesuai status.
 function bukaNotif(n) {
   tandaiNotifikasi(sesi.value.email, [n.id])
   notifBuka.value = false
@@ -68,17 +89,16 @@ function bacaSemua() {
   muatNotif()
 }
 
-// Beri tahu navbar apakah alumni sudah login.
 const emit = defineEmits(['status'])
 watch(sesi, (s) => emit('status', !!s), { immediate: true })
 
-// Baca ulang sesi setiap pindah halaman.
 const route = useRoute()
 watch(
   () => route.path,
   () => {
     sesi.value = bacaSesi()
-    popup.value = !!sesi.value && !sesi.value.profilLengkap
+    popup.value = !!sesi.value && isAlumni.value && !sesi.value.profilLengkap
+    adminMenuBuka.value = false
     notifBuka.value = false
     muatNotif()
   },
@@ -86,15 +106,32 @@ watch(
 
 const router = useRouter()
 
-// klik profil langsung masuk ke Portal Alumni (halaman dengan menu samping)
-function bukaPortal() {
+function klikProfil() {
+  if (isAdmin.value) {
+    popup.value = false
+    notifBuka.value = false
+    adminMenuBuka.value = !adminMenuBuka.value
+    return
+  }
+
+  // Alumni: klik profil langsung masuk ke Portal Alumni
   popup.value = false
   router.push('/alumni')
+}
+
+function logoutAdmin() {
+  try {
+    localStorage.removeItem(SESI_KEY)
+  } catch (e) {}
+  sesi.value = null
+  adminMenuBuka.value = false
+  router.push('/login')
 }
 
 function klikLuar(e) {
   if (wadah.value && !wadah.value.contains(e.target)) {
     popup.value = false
+    adminMenuBuka.value = false
     notifBuka.value = false
   }
 }
@@ -102,13 +139,16 @@ function klikLuar(e) {
 function tekanTombol(e) {
   if (e.key === 'Escape') {
     popup.value = false
+    adminMenuBuka.value = false
     notifBuka.value = false
   }
 }
 
-// Ikut berubah jika login atau logout dilakukan di tab lain.
 function sinkron(e) {
-  if (e.key === SESI_KEY) sesi.value = bacaSesi()
+  if (e.key === SESI_KEY) {
+    sesi.value = bacaSesi()
+    adminMenuBuka.value = false
+  }
   muatNotif()
 }
 
@@ -130,9 +170,10 @@ onBeforeUnmount(() => {
   <!-- belum login: tampilkan tombol bawaan navbar -->
   <slot v-if="!sesi" />
 
-  <!-- sudah login sebagai alumni -->
+  <!-- sudah login -->
   <div v-else ref="wadah" class="alumni">
-    <div class="notif">
+    <!-- Notifikasi hanya untuk alumni -->
+    <div v-if="isAlumni" class="notif">
       <button
         type="button"
         class="alumni__chat"
@@ -200,17 +241,68 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!-- Tombol Profil di Navbar -->
     <div class="alumni__akun">
-      <button type="button" class="alumni__profil" aria-label="Buka profil" @click="bukaPortal">
-        <span class="alumni__avatar">{{ inisial }}</span>
+      <button
+        type="button"
+        class="alumni__profil"
+        aria-label="Buka profil"
+        :aria-expanded="isAdmin ? adminMenuBuka : undefined"
+        @click="klikProfil"
+      >
+        <!-- Avatar Admin: cukup SVG user -->
+        <span v-if="isAdmin" class="alumni__avatar alumni__avatar--admin" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+            <circle cx="12" cy="7" r="4" />
+          </svg>
+        </span>
+
+        <!-- Avatar Alumni: inisial -->
+        <span v-else class="alumni__avatar">{{ inisial }}</span>
+
         <span class="alumni__teks">
           <strong>{{ sesi.nama }}</strong>
-          <small>Alumni</small>
+          <small>{{ isAdmin ? 'Admin' : 'Alumni' }}</small>
         </span>
       </button>
 
-      <!-- pop-up profil belum lengkap -->
-      <div v-if="popup" class="info" role="status">
+      <!-- Jendela Mengambang Profil Admin (Tema Terang) -->
+      <div
+        v-if="isAdmin && adminMenuBuka"
+        class="admin-popup"
+        role="dialog"
+        aria-label="Profil Admin"
+      >
+        <div class="admin-popup__kepala">
+          <div class="admin-popup__avatar" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" />
+              <circle cx="12" cy="7" r="4" />
+            </svg>
+          </div>
+          <strong class="admin-popup__nama">{{ sesi.nama }}</strong>
+          <span class="admin-popup__email">{{ sesi.email }}</span>
+        </div>
+
+        <div class="admin-popup__pemisah"></div>
+
+        <button
+          type="button"
+          class="admin-popup__logout"
+          @click="logoutAdmin"
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+            <polyline points="16 17 21 12 16 7" />
+            <line x1="21" y1="12" x2="9" y2="12" />
+          </svg>
+          <span>Logout</span>
+        </button>
+      </div>
+
+      <!-- Pop-up profil alumni belum lengkap -->
+      <div v-if="isAlumni && popup" class="info" role="status">
         <div class="info__isi">
           <span class="info__icon" aria-hidden="true">i</span>
           <div>
@@ -284,6 +376,10 @@ onBeforeUnmount(() => {
   border-radius: 50%;
 }
 
+.alumni__avatar--admin {
+  background: #1b7fc4;
+}
+
 .alumni__teks {
   display: flex;
   flex-direction: column;
@@ -306,6 +402,101 @@ onBeforeUnmount(() => {
   color: #64748b;
 }
 
+/* ---------- jendela mengambang profil admin (tema terang) ---------- */
+.admin-popup {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 60;
+  width: 268px;
+  box-sizing: border-box;
+  padding: 18px 14px 14px;
+  color: #0f172a;
+  background: #dcebfa;
+  border: 1px solid #c3dcf5;
+  border-radius: 16px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+}
+
+.admin-popup::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  right: 18px;
+  width: 10px;
+  height: 10px;
+  background: #dcebfa;
+  border-top: 1px solid #c3dcf5;
+  border-left: 1px solid #c3dcf5;
+  transform: rotate(45deg);
+}
+
+.admin-popup__kepala {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.admin-popup__avatar {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin-bottom: 10px;
+  color: #fff;
+  background: #1b7fc4;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px #fff;
+}
+
+.admin-popup__nama {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #0f172a;
+  word-break: break-word;
+}
+
+.admin-popup__email {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #475569;
+  word-break: break-all;
+}
+
+.admin-popup__pemisah {
+  height: 1px;
+  margin: 14px 0 10px;
+  background: #b4d0ee;
+}
+
+.admin-popup__logout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  padding: 9px 12px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: #dc2626;
+  cursor: pointer;
+  background: #fff;
+  border: 1px solid #f3c6c6;
+  border-radius: 10px;
+  transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+
+.admin-popup__logout:hover {
+  color: #fff;
+  background: #dc2626;
+  border-color: #dc2626;
+}
+
+/* ---------- pop-up profil alumni ---------- */
 .info {
   position: absolute;
   top: calc(100% + 12px);
@@ -321,7 +512,6 @@ onBeforeUnmount(() => {
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
 }
 
-/* segitiga kecil yang menunjuk ke profil */
 .info::before {
   content: '';
   position: absolute;
@@ -405,7 +595,6 @@ onBeforeUnmount(() => {
   box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
 }
 
-/* segitiga kecil yang menunjuk ke ikon */
 .notif__panel::before {
   content: '';
   position: absolute;
@@ -485,7 +674,6 @@ onBeforeUnmount(() => {
   background: rgba(255, 255, 255, 0.5);
 }
 
-/* belum dibaca: latar sedikit lebih terang */
 .notif__item.is-baru {
   background: rgba(255, 255, 255, 0.35);
 }
@@ -593,6 +781,15 @@ onBeforeUnmount(() => {
 @media (max-width: 560px) {
   .alumni__teks {
     display: none;
+  }
+
+  .admin-popup {
+    width: 240px;
+    right: -8px;
+  }
+
+  .admin-popup::before {
+    right: 16px;
   }
 
   .info {

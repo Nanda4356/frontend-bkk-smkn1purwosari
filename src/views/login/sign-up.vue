@@ -2,7 +2,6 @@
 import { ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import AuthLayout from '../../components/auth-layout.vue'
-import AuthSocial from '../../components/auth-social.vue'
 import { daftarkanAlumni } from '../alumni/akun-alumni'
 
 const router = useRouter()

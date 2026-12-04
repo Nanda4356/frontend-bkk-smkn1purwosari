@@ -1,6 +1,5 @@
 
 <script setup>
-import Navbar from '../components/navbar.vue'
 import HeroSection from '../components/landing-page/hero-section.vue'
 import FeatureCard from '../components/landing-page/feature-card.vue'
 import AboutSection from '../components/landing-page/about-section.vue'
@@ -47,7 +46,6 @@ const cards = [
 </script>
 
 <template>
-  <Navbar />
 
   <main>
     <HeroSection />

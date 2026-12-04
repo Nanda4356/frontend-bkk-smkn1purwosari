@@ -35,13 +35,6 @@ const misi = [
           meraih masa depan yang lebih baik.
         </p>
 
-        <a href="#tentang-lengkap" class="about__btn">
-          Pelajari Selengkapnya
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="5" y1="12" x2="19" y2="12" />
-            <polyline points="12 5 19 12 12 19" />
-          </svg>
-        </a>
       </div>
     </div>
 
@@ -167,25 +160,6 @@ const misi = [
   color: var(--text);
   margin-bottom: 14px;
   max-width: 520px;
-}
-
-.about__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 10px;
-  background: var(--blue);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-  padding: 10px 24px;
-  border-radius: 999px;
-  transition: background 0.2s, transform 0.2s;
-}
-
-.about__btn:hover {
-  background: var(--blue-dark);
-  transform: translateY(-2px);
 }
 
 /* ---------- Visi & Misi ---------- */

@@ -1,17 +1,12 @@
-
 <script setup>
-import heroImg from '../../assets/images/hero bkk.png'
+import { RouterLink } from "vue-router";
+import heroImg from "../../assets/images/hero bkk.png";
 </script>
 
 <template>
   <section id="beranda" class="hero container">
-    <div
-      class="hero__card"
-      :style="{ backgroundImage: `url(${heroImg})` }"
-    >
-      <span class="hero__badge">
-        Career Opportunities
-      </span>
+    <div class="hero__card" :style="{ backgroundImage: `url(${heroImg})` }">
+      <span class="hero__badge"> Career Opportunities </span>
 
       <div class="hero__content">
         <h1>
@@ -24,7 +19,7 @@ import heroImg from '../../assets/images/hero bkk.png'
           masa depanmu.
         </p>
 
-        <a href="#lowongan" class="hero__btn">
+        <RouterLink to="/lowongan" class="hero__btn">
           Jelajahi Lowongan
 
           <svg
@@ -40,7 +35,7 @@ import heroImg from '../../assets/images/hero bkk.png'
             <line x1="5" y1="12" x2="19" y2="12" />
             <polyline points="12 5 19 12 12 19" />
           </svg>
-        </a>
+        </RouterLink>
       </div>
     </div>
   </section>
@@ -74,7 +69,7 @@ import heroImg from '../../assets/images/hero bkk.png'
 
 /* Overlay gelap supaya teks putih terbaca */
 .hero__card::before {
-  content: '';
+  content: "";
   position: absolute;
   inset: 0;
 
@@ -142,7 +137,9 @@ import heroImg from '../../assets/images/hero bkk.png'
 
   text-decoration: none;
 
-  transition: background 0.2s, transform 0.2s;
+  transition:
+    background 0.2s,
+    transform 0.2s;
 }
 
 .hero__btn:hover {
