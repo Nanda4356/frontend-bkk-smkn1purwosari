@@ -2,8 +2,7 @@
 import { ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AuthLayout from '../../components/auth-layout.vue'
-import AuthSocial from '../../components/auth-social.vue'
-import { cariAkunAlumni } from '../alumni/akun-alumni'
+import { login } from '../../api/auth.ts'
 
 const router = useRouter()
 const route = useRoute()
@@ -18,7 +17,7 @@ const error = ref('')
 const loading = ref(false)
 
 async function masuk() {
-  if (!form.value.email || !form.value.password) {
+  if (!form.value.email.trim() || !form.value.password) {
     error.value = 'Email dan password wajib diisi.'
     return
   }
@@ -34,7 +33,13 @@ async function masuk() {
       form.value.password
     )
 
-    switch (response.user.role.toLowerCase()) {
+    const user = response.user
+
+    if (!user || !user.role) {
+      throw new Error('Data pengguna tidak valid.')
+    }
+
+    switch (user.role.toLowerCase()) {
       case 'admin':
         await router.push('/admin')
         break
@@ -55,6 +60,7 @@ async function masuk() {
   } catch (err) {
     error.value =
       err.response?.data?.message ||
+      err.message ||
       'Terjadi kesalahan saat login. Silakan coba lagi.'
   } finally {
     loading.value = false
@@ -65,8 +71,6 @@ async function masuk() {
 <template>
   <AuthLayout subtitle="Masuk untuk melihat dan melamar lowongan kerja dari perusahaan mitra SMKN 1 Purwosari.">
     <AuthSocial />
-
-    <div class="auth-divider">Or</div>
 
     <form class="auth-form" @submit.prevent="masuk" @input="error = ''">
       <label class="auth-input">

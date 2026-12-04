@@ -492,7 +492,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="page">
     <nav class="crumb">
-      <RouterLink to="/alumni">Dashboard</RouterLink>
+      <RouterLink to="/">Beranda</RouterLink>
       <span>/</span>
       <b>Profil Alumni</b>
     </nav>

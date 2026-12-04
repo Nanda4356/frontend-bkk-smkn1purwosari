@@ -64,7 +64,7 @@ onBeforeUnmount(() => window.removeEventListener('storage', sinkron))
 <template>
   <div class="page">
     <nav class="crumb">
-      <RouterLink to="/">Dashboard</RouterLink>
+      <RouterLink to="/">Beranda</RouterLink>
       <span>/</span>
       <b>Lamaran Saya</b>
     </nav>

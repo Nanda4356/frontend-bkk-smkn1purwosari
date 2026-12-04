@@ -1,22 +1,32 @@
-import { h } from "vue";
+
 import { createRouter, createWebHistory } from "vue-router";
 
-// halaman umum
+// ==========================================
+// PUBLIC
+// ==========================================
+import PublicLayout from "../layouts/public-layout.vue";
 import HomeView from "../views/home-view.vue";
 import LoginView from "../views/login/sign-in.vue";
 import RegisterView from "../views/login/sign-up.vue";
 import LupaPasswordView from "../views/login/lupa-password.vue";
 import LowonganSemuaView from "../views/lowongan/semua-lowongan.vue";
 import MitraView from "../views/mitra/semua-mitra.vue";
+
+// ==========================================
+// ALUMNI
+// ==========================================
+import AlumniLayout from "../layouts/alumni-layout.vue";
+import ProfileLayout from "../layouts/profile-layout.vue";
+
+import ProfilAlumniView from "../views/alumni/profil/index.vue";
+import LamaranSayaView from "../views/alumni/lamaran/index.vue";
+import DetailLamaranView from "../views/alumni/lamaran/detail.vue";
+import PengaturanAlumniView from "../views/alumni/pengaturan/index.vue";
 import DetailLowonganView from "../views/lowongan/detail-lowongan.vue";
-import PublicLayout from "../layouts/public-layout.vue";
 
-// status lamaran
-import LamaranDiprosesView from "../views/lamaran-diproses-view.vue";
-import LamaranDiterimaView from "../views/lamaran-diterima-view.vue";
-import LamaranDitolakView from "../views/lamaran-ditolak-view.vue";
-
-// admin
+// ==========================================
+// ADMIN
+// ==========================================
 import AdminLayout from "../layouts/admin-layout.vue";
 import DashboardView from "../views/admin/dashboard/index.vue";
 import AlumniView from "../views/admin/data-alumni/index.vue";
@@ -27,7 +37,9 @@ import LaporanView from "../views/admin/laporan-penempatan/index.vue";
 import PengumumanView from "../views/admin/pengumuman/index.vue";
 import AkunView from "../views/admin/buat-akun/index.vue";
 
-// perusahaan
+// ==========================================
+// PERUSAHAAN
+// ==========================================
 import PerusahaanLayout from "../layouts/perusahaan-layout.vue";
 import DashboardPerusahaanView from "../views/perusahaan/dashboard/index.vue";
 import DataPelamarView from "../views/perusahaan/data-pelamar/index.vue";
@@ -36,21 +48,19 @@ import LowonganPerusahaanView from "../views/perusahaan/kelola-lowongan/index.vu
 import JadwalInterviewView from "../views/perusahaan/jadwal-interview/index.vue";
 import PengumumanPerusahaanView from "../views/perusahaan/pengumuman/index.vue";
 
-// portal alumni
-import AlumniLayout from "../layouts/alumni-layout.vue";
-import ProfilAlumniView from "../views/alumni/profil/index.vue";
-import LamaranSayaView from "../views/alumni/lamaran/index.vue";
-import DetailLamaranView from "../views/alumni/lamaran/detail.vue";
-import DashboardAlumniView from "../views/alumni/dashboard/index.vue";
-import PengaturanAlumniView from "../views/alumni/pengaturan/index.vue";
+// ==========================================
+// STATUS LAMARAN
+// ==========================================
+import LamaranDiprosesView from "../views/lamaran-diproses-view.vue";
+import LamaranDiterimaView from "../views/lamaran-diterima-view.vue";
+import LamaranDitolakView from "../views/lamaran-ditolak-view.vue";
 
-// Halaman sementara untuk menu perusahaan yang belum dibuat.
-const Sementara = (judul) => ({
-  render: () => h("h2", { style: "margin: 0; font-size: 18px" }, judul),
-});
-
+// ==========================================
+// ROUTER
+// ==========================================
 const router = createRouter({
   history: createWebHistory(),
+
   routes: [
     // ==========================================
     // HALAMAN PUBLIC
@@ -74,11 +84,6 @@ const router = createRouter({
           name: "lowongan",
           component: LowonganSemuaView,
         },
-        {
-          path: "lowongan/:id",
-          name: "detail-lowongan",
-          component: DetailLowonganView,
-        },
       ],
     },
 
@@ -89,16 +94,105 @@ const router = createRouter({
       path: "/login",
       name: "login",
       component: LoginView,
+      meta: { guestOnly: true },
     },
     {
       path: "/register",
       name: "register",
       component: RegisterView,
+      meta: { guestOnly: true },
     },
     {
       path: "/lupa-password",
       name: "lupa-password",
       component: LupaPasswordView,
+    },
+
+    // ==========================================
+    // ALUMNI
+    // ==========================================
+    {
+      path: "/alumni",
+      component: AlumniLayout,
+      meta: {
+        requiresAuth: true,
+        role: "alumni",
+      },
+      children: [
+        {
+          path: "lowongan/:id",
+          name: "alumni-detail-lowongan",
+          component: DetailLowonganView,
+        },
+        {
+          path: "",
+          component: ProfileLayout,
+          children: [
+            {
+              path: "profil",
+              name: "alumni-profil",
+              component: ProfilAlumniView,
+            },
+            {
+              path: "lamaran",
+              name: "alumni-lamaran",
+              component: LamaranSayaView,
+            },
+            {
+              path: "lamaran/:id",
+              name: "alumni-detail-lamaran",
+              component: DetailLamaranView,
+            },
+            {
+              path: "pengaturan",
+              name: "alumni-pengaturan",
+              component: PengaturanAlumniView,
+            },
+          ],
+        },
+      ],
+    },
+
+    // ==========================================
+    // ADMIN
+    // ==========================================
+    {
+      path: "/admin",
+      component: AdminLayout,
+      meta: {
+        requiresAuth: true,
+        role: "admin",
+      },
+      children: [
+        { path: "", name: "admin-dashboard", component: DashboardView },
+        { path: "alumni", name: "admin-alumni", component: AlumniView },
+        { path: "perusahaan", name: "admin-perusahaan", component: PerusahaanView },
+        { path: "lowongan", name: "admin-lowongan", component: LowonganView },
+        { path: "lamaran", name: "admin-lamaran", component: LamaranView },
+        { path: "laporan", name: "admin-laporan", component: LaporanView },
+        { path: "pengumuman", name: "admin-pengumuman", component: PengumumanView },
+        { path: "akun", name: "admin-akun", component: AkunView },
+      ],
+    },
+
+    // ==========================================
+    // PERUSAHAAN
+    // ==========================================
+    {
+      path: "/perusahaan",
+      component: PerusahaanLayout,
+      meta: {
+        requiresAuth: true,
+        role: "perusahaan",
+      },
+      children: [
+        { path: "", name: "perusahaan-dashboard", component: DashboardPerusahaanView },
+        { path: "data-pelamar", name: "perusahaan-data-pelamar", component: DataPelamarView },
+        { path: "profil", name: "perusahaan-profil", component: ProfilPerusahaanView },
+        { path: "lowongan-kerja", name: "perusahaan-lowongan", component: LowonganPerusahaanView },
+        { path: "jadwal-interview", name: "perusahaan-interview", component: JadwalInterviewView },
+        { path: "pengumuman", name: "perusahaan-pengumuman", component: PengumumanPerusahaanView },
+      ],
     },
 
     // ==========================================
@@ -119,111 +213,28 @@ const router = createRouter({
       name: "lamaran-ditolak",
       component: LamaranDitolakView,
     },
-
-    // ==========================================
-    // DASHBOARD ADMIN
-    // ==========================================
-    {
-      path: "/admin",
-      component: AdminLayout,
-      meta: {
-        requiresAuth: true,
-        role: "admin",
-      },
-      children: [
-        { path: "", name: "admin-dashboard", component: DashboardView },
-        { path: "alumni", name: "admin-alumni", component: AlumniView },
-        { path: "perusahaan", component: PerusahaanView },
-        { path: "lowongan", component: LowonganView },
-        { path: "lamaran", component: LamaranView },
-        { path: "laporan", component: LaporanView },
-        { path: "pengumuman", component: PengumumanView },
-        { path: "akun", component: AkunView },
-      ],
-    },
-
-    // ==========================================
-    // DASHBOARD PERUSAHAAN
-    // ==========================================
-    {
-      path: "/perusahaan",
-      component: PerusahaanLayout,
-      meta: {
-        requiresAuth: true,
-        role: "perusahaan",
-      },
-      children: [
-        {
-          path: "",
-          name: "perusahaan-dashboard",
-          component: DashboardPerusahaanView,
-        },
-        {
-          path: "data-pelamar",
-          name: "perusahaan-data-pelamar",
-          component: DataPelamarView,
-        },
-        {
-          path: "profil",
-          name: "perusahaan-profil",
-          component: ProfilPerusahaanView,
-        },
-        {
-          path: "lowongan-kerja",
-          name: "perusahaan-lowongan",
-          component: LowonganPerusahaanView,
-        },
-        {
-          path: "jadwal-interview",
-          name: "perusahaan-interview",
-          component: JadwalInterviewView,
-        },
-        {
-          path: "pengumuman",
-          name: "perusahaan-pengumuman",
-          component: PengumumanPerusahaanView,
-        },
-      ],
-    },
-
-    // ==========================================
-    // DASHBOARD ALUMNI
-    // ==========================================
-    {
-      path: "/alumni",
-      component: AlumniLayout,
-      meta: {
-        requiresAuth: true,
-        role: "alumni",
-      },
-      children: [
-        { path: "", component: DashboardAlumniView },
-        { path: "dashboard", redirect: "/alumni" },
-        { path: "profil", component: ProfilAlumniView },
-        { path: "lamaran", component: LamaranSayaView },
-        { path: "lamaran/:id", component: DetailLamaranView },
-        { path: "pengaturan", component: PengaturanAlumniView },
-      ],
-    },
   ],
 });
 
+// ==========================================
+// DASHBOARD BERDASARKAN ROLE
+// ==========================================
 function dashboardByRole(role) {
   switch (role) {
     case "admin":
       return "/admin";
-
     case "perusahaan":
       return "/perusahaan";
-
     case "alumni":
-      return "/alumni";
-
+      return "/";
     default:
       return "/login";
   }
 }
 
+// ==========================================
+// NAVIGATION GUARD
+// ==========================================
 router.beforeEach((to) => {
   const token = localStorage.getItem("token");
   const storedUser = localStorage.getItem("user");
@@ -238,18 +249,18 @@ router.beforeEach((to) => {
 
   const role = user?.role?.toLowerCase();
 
-  // User yang sudah login tidak perlu kembali ke halaman login
-  if (to.path === "/login" && token && role) {
+  if (to.meta.guestOnly && token && user && role) {
     return dashboardByRole(role);
   }
 
-  // Halaman yang membutuhkan autentikasi
   if (to.matched.some((record) => record.meta.requiresAuth)) {
     if (!token || !user) {
-      return "/login";
+      return {
+        path: "/login",
+        query: { redirect: to.fullPath },
+      };
     }
 
-    // Memeriksa kesesuaian role
     const requiredRole = to.matched
       .map((record) => record.meta.role)
       .find(Boolean);

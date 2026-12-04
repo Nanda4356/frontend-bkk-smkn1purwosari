@@ -95,7 +95,7 @@ const adaIsian = computed(() => Object.values(form.value).some(Boolean))
 <template>
   <div class="page">
     <nav class="crumb">
-      <RouterLink to="/">Dashboard</RouterLink>
+      <RouterLink to="/">Beranda</RouterLink>
       <span>/</span>
       <b>Pengaturan</b>
     </nav>

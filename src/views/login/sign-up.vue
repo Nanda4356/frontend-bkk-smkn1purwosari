@@ -2,8 +2,9 @@
 import { ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import AuthLayout from '../../components/auth-layout.vue'
-import AuthSocial from '../../components/auth-social.vue'
 import { daftarkanAlumni } from '../alumni/akun-alumni'
+import { useToast } from '../../composables/useToast.js'
+import Api from '../../api'
 
 const router = useRouter()
 const toast = useToast()
@@ -30,12 +31,19 @@ let requestNisn = 0
 let nisnTerakhirDicek = ''
 
 function notify(message, type = 'info') {
-  if (typeof toast?.[type] === 'function') {
-    toast[type](message)
-  } else if (typeof toast?.show === 'function') {
-    toast.show(message, type)
-  } else if (typeof toast?.add === 'function') {
-    toast.add({ message, type })
+  const cleanMessage = String(message || '').trim()
+  if (!cleanMessage) return
+
+  if (type === 'error') {
+    toast.error('Gagal', cleanMessage)
+  } else if (type === 'success') {
+    toast.success('Berhasil', cleanMessage)
+  } else {
+    toast.show({
+      type: 'info',
+      title: 'Informasi',
+      message: cleanMessage,
+    })
   }
 }
 
@@ -124,9 +132,14 @@ async function cekNisn() {
     nisnTerakhirDicek = ''
     modeRegistrasi.value = ''
 
-    error.value =
-      err.response?.data?.message ||
-      'Gagal memeriksa NISN. Silakan coba kembali.'
+    if (err.response?.status === 409) {
+      error.value = 'Akun sudah dibuat untuk NISN ini. Silakan login.'
+    } else {
+      error.value =
+        err.response?.data?.message ||
+        'Gagal memeriksa NISN. Silakan coba kembali.'
+    }
+
     notify(error.value, 'error')
   } finally {
     if (currentRequest === requestNisn) {
@@ -306,9 +319,7 @@ async function daftar() {
         </button>
       </label>
 
-      <p v-if="error" class="auth-error" role="alert">
-        {{ error }}
-      </p>
+      <p v-if="error" class="auth-error" role="alert">{{ error }}</p>
 
       <button type="submit" class="auth-submit" :disabled="loading || mengecekNisn || !modeRegistrasi">
         {{ loading ? 'Mendaftarkan...' : 'Sign Up' }}
