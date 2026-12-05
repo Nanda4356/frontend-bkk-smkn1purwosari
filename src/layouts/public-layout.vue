@@ -18,21 +18,6 @@ const tampilkanFooter = computed(() => {
     <main class="public-main">
       <RouterView />
     </main>
-
-    <footer v-if="tampilkanFooter" class="public-footer">
-      <div class="footer-container">
-        <strong>BKK SMKN 1 PURWOSARI</strong>
-
-        <p>
-          Bursa Kerja Khusus SMKN 1 Purwosari.
-          Menghubungkan alumni dengan peluang kerja.
-        </p>
-
-        <div class="footer-bottom">
-          © 2026 BKK SMKN 1 Purwosari. All Rights Reserved.
-        </div>
-      </div>
-    </footer>
   </div>
 </template>
 

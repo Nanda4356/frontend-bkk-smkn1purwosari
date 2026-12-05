@@ -11,6 +11,9 @@ import LowonganSemuaView from '../views/lowongan/semua-lowongan.vue'
 import MitraView from '../views/mitra/semua-mitra.vue'
 import DetailLowonganView from '../views/lowongan/detail-lowongan.vue'
 import PublicLayout from '../layouts/public-layout.vue'
+import FormPendaftaranKerjaView from '../views/pendaftaran-lamaran/form-pendaftaran-kerja.vue'
+import PortalPerusahaanView from '../views/akun-perusahaan/portal-perusahaan.vue'
+import AkunPerusahaanLayout from '../layouts/akun-perusahaan.vue'
 
 // status lamaran
 import LamaranDiprosesView from '../views/lamaran-diproses-view.vue'
@@ -55,6 +58,7 @@ const router = createRouter({
   history: createWebHistory(),
 
   routes: [
+  
     // ==========================================
     // HALAMAN PUBLIC
     // ==========================================
@@ -96,8 +100,21 @@ const router = createRouter({
                   query: { redirect: to.fullPath },
                 },
         },
+        {
+          path: 'pendaftaran-lamaran/:id',
+          name: 'pendaftaran-lamaran',
+          component: FormPendaftaranKerjaView,
+          beforeEnter: (to) =>
+            bacaSesi()
+              ? true
+              : {
+                  name: 'login',
+                  query: { redirect: to.fullPath },
+                },
+        },
       ],
     },
+
 
     // ==========================================
     // LOGIN DAN REGISTER
@@ -117,6 +134,9 @@ const router = createRouter({
       name: 'lupa-password',
       component: LupaPasswordView,
     },
+
+
+
 
     // ==========================================
     // STATUS LAMARAN
@@ -181,6 +201,21 @@ const router = createRouter({
       ],
     },
 
+
+// ==========================================
+// PROFIL PERUSAHAAN KHUSUS
+// ==========================================
+{
+  path: '/akun-perusahaan',
+  component: AkunPerusahaanLayout,
+  children: [
+    {
+      path: '',
+      name: 'akun-perusahaan',
+      component: PortalPerusahaanView,
+    },
+  ],
+},
     // ==========================================
     // DASHBOARD PERUSAHAAN
     // ==========================================

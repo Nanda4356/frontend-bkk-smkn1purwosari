@@ -1,10 +1,11 @@
 ```vue
 <script setup>
 import { ref, reactive, watch, onMounted } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { daftarLowongan } from '../../data-detail-lowongan/lowongan.js'
 
 const route = useRoute()
+const router = useRouter()
 
 /* ---------- gambar & fallback ---------- */
 const gambarGagal = reactive({
@@ -96,34 +97,15 @@ watch(
 )
 
 /* ---------- pendaftaran ---------- */
-const mengirim = ref(false)
-const modalBuka = ref(false)
-const catatanPelamar = ref('')
+function keFormPendaftaran() {
+  if (!lowongan.value || lowongan.value.sudah_daftar) return
 
-const notifikasi = reactive({
-  teks: '',
-  tipe: '',
-})
-
-function bukaModal() {
-  notifikasi.teks = ''
-  modalBuka.value = true
-}
-
-function konfirmasiDaftar() {
-  if (!lowongan.value || mengirim.value) return
-
-  mengirim.value = true
-
-  setTimeout(() => {
-    lowongan.value.sudah_daftar = true
-    mengirim.value = false
-    modalBuka.value = false
-    catatanPelamar.value = ''
-
-    notifikasi.tipe = 'sukses'
-    notifikasi.teks = 'Lamaran Anda berhasil dikirim!'
-  }, 400)
+  router.push({
+    name: 'pendaftaran-lamaran',
+    params: {
+      id: lowongan.value.id,
+    },
+  })
 }
 
 /* ---------- saat halaman dibuka ---------- */
@@ -343,16 +325,6 @@ onMounted(() => {
               </ul>
             </section>
 
-            <p
-              v-if="notifikasi.teks"
-              :class="[
-                'pesan-notif',
-                `is-${notifikasi.tipe}`,
-              ]"
-            >
-              {{ notifikasi.teks }}
-            </p>
-
             <div class="aksi">
               <button
                 type="button"
@@ -363,7 +335,7 @@ onMounted(() => {
                 :disabled="
                   lowongan.sudah_daftar || mengirim
                 "
-                @click="bukaModal"
+                @click="keFormPendaftaran"
               >
                 <template
                   v-if="lowongan.sudah_daftar"
@@ -386,56 +358,6 @@ onMounted(() => {
         </div>
       </article>
     </main>
-
-    <!-- Modal Konfirmasi -->
-    <div
-      v-if="modalBuka && lowongan"
-      class="modal-latar"
-      @click.self="modalBuka = false"
-    >
-      <div class="modal-kotak">
-        <h3>Konfirmasi Pendaftaran</h3>
-
-        <p>
-          Daftar posisi
-          <strong>{{ lowongan.judul }}</strong>
-          di
-          <strong>
-            {{ lowongan.perusahaan.nama_lengkap }}
-          </strong>?
-        </p>
-
-        <label class="modal-field">
-          <span>Catatan Singkat (Opsional)</span>
-
-          <textarea
-            v-model="catatanPelamar"
-            rows="2"
-            placeholder="Tulis catatan singkat jika diperlukan..."
-          ></textarea>
-        </label>
-
-        <div class="modal-tombol">
-          <button
-            type="button"
-            class="tombol-batal"
-            :disabled="mengirim"
-            @click="modalBuka = false"
-          >
-            Batal
-          </button>
-
-          <button
-            type="button"
-            class="tombol-utama"
-            :disabled="mengirim"
-            @click="konfirmasiDaftar"
-          >
-            {{ mengirim ? 'Mengirim...' : 'Kirim' }}
-          </button>
-        </div>
-      </div>
-    </div>
   </div>
 </template>
 

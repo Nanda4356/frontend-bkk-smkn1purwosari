@@ -6,29 +6,56 @@ import logoImg from '../assets/images/logo bkk.png'
 const router = useRouter()
 const open = ref(false)
 
+
 const menu = [
   {
     title: 'UTAMA',
     items: [
-      { label: 'Dashboard', icon: 'bi-grid', to: '/perusahaan', exact: true },
-      { label: 'Data Pelamar', icon: 'bi-people', to: '/perusahaan/data-pelamar' },
+      {
+        label: 'Dashboard',
+        icon: 'bi-grid',
+        to: '/perusahaan',
+        exact: true,
+      },
+      {
+        label: 'Data Pelamar',
+        icon: 'bi-people',
+        to: '/perusahaan/data-pelamar',
+      },
     ],
   },
   {
     title: 'REKRUTMEN & OPERASIONAL',
     items: [
-      { label: 'Kelola Lowongan', icon: 'bi-briefcase', to: '/perusahaan/lowongan-kerja' },
-      { label: 'Jadwal Interview', icon: 'bi-calendar-event', to: '/perusahaan/jadwal-interview' },
+      {
+        label: 'Kelola Lowongan',
+        icon: 'bi-briefcase',
+        to: '/perusahaan/lowongan-kerja',
+      },
+      {
+        label: 'Jadwal Interview',
+        icon: 'bi-calendar-event',
+        to: '/perusahaan/jadwal-interview',
+      },
     ],
   },
   {
     title: 'PENGATURAN & INFORMASI',
     items: [
-      { label: 'Profil Perusahaan', icon: 'bi-building', to: '/perusahaan/profil' },
-      { label: 'Pengumuman', icon: 'bi-megaphone', to: '/perusahaan/pengumuman' },
+      {
+        label: 'Profil Perusahaan',
+        icon: 'bi-building',
+        to: '/perusahaan/profil',
+      },
+      {
+        label: 'Pengumuman',
+        icon: 'bi-megaphone',
+        to: '/perusahaan/pengumuman',
+      },
     ],
   },
 ]
+
 
 // Nama perusahaan dari sesi login (simulasi). Nanti dari API Laravel.
 function bacaSesi() {
@@ -203,8 +230,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', tekanTombol))
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #fff;
-  border-right: 1px solid #eef0f4;
+  background: #F6FBFF; /* disamakan dengan latar konten */
+  border-right: 1px solid #e6eef7;
   padding: 16px 12px;
   overflow-y: auto;
 }
@@ -275,11 +302,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', tekanTombol))
 }
 
 .link:hover {
-  background: #f1f5f9;
+  background: #edf4fc;
 }
 
 .link.is-active {
-  background: #eaf1fe;
+  background: #e3eefc;
   color: #1d4ed8;
   font-weight: 600;
 }

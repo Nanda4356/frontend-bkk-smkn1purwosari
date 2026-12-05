@@ -316,15 +316,23 @@ onBeforeUnmount(() => {
   border-radius: 10px;
 }
 
+.brand__teks {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
 .brand__teks strong {
   display: block;
   font-size: 12px;
-  line-height: 1.3;
+  line-height: 1.2;
   color: #0b1f4d;
 }
 
 .brand__teks small {
+  display: block;
   font-size: 10px;
+  line-height: 1.2;
   color: #64748b;
 }
 

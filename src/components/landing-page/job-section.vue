@@ -159,7 +159,7 @@ const logoUrl = (name) => new URL(`../../assets/images/${name}`, import.meta.url
   display: flex;
   gap: 18px;
   align-items: flex-start;
-  background: #f6f1fc;
+  background: #ffffff;
   border: 1px solid #ece4f7;
   border-radius: 14px;
   padding: 20px;
