@@ -1,4 +1,5 @@
 <script setup>
+import Api from "../api/index.ts";
 import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import { RouterLink, RouterView, useRouter } from 'vue-router'
 import logoImg from '../assets/images/logo bkk.png'
@@ -102,15 +103,23 @@ function batalKeluar() {
   konfirmasiKeluar.value = false
 }
 
-function keluar() {
-  // nanti hapus token login (API Laravel: POST /api/logout)
-  konfirmasiKeluar.value = false
-
+async function keluar() {
   try {
-    localStorage.removeItem('bkk-sesi')
-  } catch (e) {}
+    await Api.post('/logout')
 
-  router.push('/login')
+    localStorage.removeItem('token')
+    localStorage.removeItem('user')
+    localStorage.removeItem('bkk-sesi')
+
+    konfirmasiKeluar.value = false
+
+    router.push('/login')
+  } catch (error) {
+    console.error(
+      'Logout gagal:',
+      error.response?.data || error.message
+    )
+  }
 }
 
 // Tombol Esc menutup pop-up.
@@ -120,7 +129,7 @@ function tekanTombol(e) {
 
 onMounted(() => window.addEventListener('keydown', tekanTombol))
 onBeforeUnmount(() => window.removeEventListener('keydown', tekanTombol))
-</script>
+</script> 
 
 <template>
   <div class="perusahaan">

@@ -1,23 +1,64 @@
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import { RouterView, useRoute } from 'vue-router'
-import Navbar from '../components/navbar.vue'
+import NavbarPublik from '../components/navbar.vue'
+import HomeAlumniView from '../views/home-alumni-view.vue'
 
 const route = useRoute()
 
+const sudahLogin = ref(false)
+
+function cekLogin() {
+  try {
+    const token = localStorage.getItem('token')
+    const user = JSON.parse(localStorage.getItem('user') || 'null')
+
+    sudahLogin.value = !!token && user?.role?.toLowerCase() === 'alumni'
+  } catch {
+    sudahLogin.value = false
+  }
+}
+
 const tampilkanFooter = computed(() => {
-  return route.name === 'home'
+  return route.name === 'home' && !sudahLogin.value
+})
+
+onMounted(() => {
+  cekLogin()
+  window.addEventListener('storage', cekLogin)
+  window.addEventListener('auth-changed', cekLogin)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('storage', cekLogin)
+  window.removeEventListener('auth-changed', cekLogin)
 })
 </script>
 
 <template>
   <div class="public-layout">
-    <Navbar />
+    <NavbarPublik />
 
     <main class="public-main">
-      <RouterView />
+      <HomeAlumniView v-if="sudahLogin && route.name === 'home'" />
+      <RouterView v-else />
     </main>
+
+    <footer v-if="tampilkanFooter" class="public-footer">
+      <div class="footer-container">
+        <strong>BKK SMKN 1 PURWOSARI</strong>
+
+        <p>
+          Bursa Kerja Khusus BKK SMKN 1 Purwosari.
+          Menghubungkan alumni dengan peluang kerja.
+        </p>
+
+        <div class="footer-bottom">
+          © 2026 BKK SMKN 1 Purwosari. All Rights Reserved.
+        </div>
+      </div>
+    </footer>
   </div>
 </template>
 

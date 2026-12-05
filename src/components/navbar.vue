@@ -1,11 +1,14 @@
 <script setup>
 import { ref, onMounted, onUnmounted, nextTick } from 'vue'
+import { RouterLink } from 'vue-router'
 import logo from '../assets/images/logo bkk.png'
 import NavbarProfil from './navbar-profil.vue'
 
 const open = ref(false)
 const activeSection = ref('beranda')
-const sudahLogin = ref(false)
+const sudahLogin = ref(
+  !!localStorage.getItem('token') && !!localStorage.getItem('user')
+)
 
 const links = [
   { label: 'Beranda', href: '#beranda', id: 'beranda' },
@@ -19,6 +22,11 @@ let observer = null
 
 function closeMenu() {
   open.value = false
+}
+
+function sinkronStatus() {
+  sudahLogin.value = !!localStorage.getItem('token') &&
+    !!localStorage.getItem('user')
 }
 
 function goToSection(id) {
@@ -75,6 +83,11 @@ function observeSections() {
 }
 
 onMounted(async () => {
+  sinkronStatus()
+
+  window.addEventListener('auth-changed', sinkronStatus)
+  window.addEventListener('storage', sinkronStatus)
+
   await nextTick()
   observeSections()
 })
@@ -83,8 +96,12 @@ onUnmounted(() => {
   if (observer) {
     observer.disconnect()
   }
+
+  window.removeEventListener('auth-changed', sinkronStatus)
+  window.removeEventListener('storage', sinkronStatus)
 })
 </script>
+
 
 <template>
   <header class="navbar">
@@ -118,25 +135,43 @@ onUnmounted(() => {
             {{ link.label }}
           </a>
 
-          <RouterLink
-            v-if="!sudahLogin"
-            to="/login"
-            class="btn-login navbar__login-mobile"
-            @click="closeMenu"
-          >
-            Login
-          </RouterLink>
-        </nav>
+          <div v-if="!sudahLogin" class="navbar__auth-mobile">
+            <RouterLink
+              to="/register"
+              class="btn-register"
+              @click="closeMenu"
+            >
+              Register
+            </RouterLink>
 
-        <!-- sebelum login: tombol Login, sesudah login: profil alumni -->
-        <div class="navbar__akun">
-          <NavbarProfil @status="sudahLogin = $event">
             <RouterLink
               to="/login"
-              class="btn-login navbar__login-desktop"
+              class="btn-login"
+              @click="closeMenu"
             >
               Login
             </RouterLink>
+          </div>
+        </nav>
+
+        <!-- sebelum login: tombol Register & Login, sesudah login: profil alumni -->
+        <div class="navbar__akun">
+          <NavbarProfil @status="sudahLogin = $event">
+            <div class="navbar__auth-desktop">
+              <RouterLink
+                to="/register"
+                class="btn-register"
+              >
+                Sign Up
+              </RouterLink>
+
+              <RouterLink
+                to="/login"
+                class="btn-login"
+              >
+                Sign In
+              </RouterLink>
+            </div>
           </NavbarProfil>
         </div>
 
@@ -216,7 +251,7 @@ onUnmounted(() => {
   font-weight: 500;
 }
 
-.navbar__menu a:not(.btn-login) {
+.navbar__menu a:not(.btn-login):not(.btn-register) {
   position: relative;
   display: flex;
   align-items: center;
@@ -227,7 +262,7 @@ onUnmounted(() => {
   transition: color 0.2s;
 }
 
-.navbar__menu a:not(.btn-login)::after {
+.navbar__menu a:not(.btn-login):not(.btn-register)::after {
   content: '';
   position: absolute;
   left: 0;
@@ -240,13 +275,39 @@ onUnmounted(() => {
   transition: transform 0.25s ease;
 }
 
-.navbar__menu a:not(.btn-login):hover,
-.navbar__menu a:not(.btn-login).active {
+.navbar__menu a:not(.btn-login):not(.btn-register):hover,
+.navbar__menu a:not(.btn-login):not(.btn-register).active {
   color: var(--blue);
 }
 
-.navbar__menu a:not(.btn-login).active::after {
+.navbar__menu a:not(.btn-login):not(.btn-register).active::after {
   transform: scaleX(1);
+}
+
+.navbar__auth-desktop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn-register {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--blue);
+  border: 1.5px solid var(--blue);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 9.5px 22px;
+  border-radius: 8px;
+  text-decoration: none;
+  transition: background 0.2s, color 0.2s;
+  white-space: nowrap;
+}
+
+.btn-register:hover {
+  background: rgba(24, 109, 167, 0.08);
 }
 
 .btn-login {
@@ -268,7 +329,7 @@ onUnmounted(() => {
   background: var(--blue-dark);
 }
 
-.navbar__login-mobile {
+.navbar__auth-mobile {
   display: none;
 }
 
@@ -310,7 +371,7 @@ onUnmounted(() => {
     display: flex;
   }
 
-  .navbar__login-desktop {
+  .navbar__auth-desktop {
     display: none;
   }
 
@@ -318,11 +379,18 @@ onUnmounted(() => {
     margin-left: auto;
   }
 
-  .navbar__login-mobile {
+  .navbar__auth-mobile {
     display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    margin-top: 12px;
+  }
+
+  .navbar__auth-mobile .btn-register,
+  .navbar__auth-mobile .btn-login {
     width: 100%;
     box-sizing: border-box;
-    margin-top: 12px;
   }
 
   .navbar__menu {
@@ -344,12 +412,12 @@ onUnmounted(() => {
     display: flex;
   }
 
-  .navbar__menu a:not(.btn-login) {
+  .navbar__menu a:not(.btn-login):not(.btn-register) {
     height: auto;
     padding: 14px 0;
   }
 
-  .navbar__menu a:not(.btn-login)::after {
+  .navbar__menu a:not(.btn-login):not(.btn-register)::after {
     display: none;
   }
 }

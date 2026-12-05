@@ -2,46 +2,80 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { daftarNotifikasi, tandaiNotifikasi } from '../views/alumni/notifikasi-alumni'
+import { logout } from '../api/auth.ts'
 
-const SESI_KEY = 'bkk-sesi'
+const router = useRouter()
+const route = useRoute()
 
 function bacaSesi() {
   try {
-    const s = JSON.parse(localStorage.getItem(SESI_KEY) || 'null')
-    if (!s) return null
+    const token = localStorage.getItem('token')
+    const user = JSON.parse(localStorage.getItem('user') || 'null')
 
-    if (s.role === 'alumni') {
-      const daftar = JSON.parse(localStorage.getItem('bkk-alumni-v3') || '[]')
-      const profil = daftar.find((a) => a.email?.toLowerCase() === s.email?.toLowerCase())
+    if (!token || !user) return null
+
+    const role = user.role?.toLowerCase()
+
+    if (role === 'alumni') {
+      const daftar = JSON.parse(
+        localStorage.getItem('bkk-alumni-v3') || '[]'
+      )
+
+      const profil = daftar.find(
+        (a) => a.email?.toLowerCase() === user.email?.toLowerCase()
+      )
 
       return {
-        ...s,
+        ...user,
         role: 'alumni',
-        nama: profil?.nama || s.nama || 'Alumni',
-        email: profil?.email || s.email || '',
+        nama: profil?.nama || user.nama || user.name || 'Alumni',
+        email: user.email || '',
         profilLengkap: !!profil,
       }
     }
 
-    if (s.role === 'admin') {
+    if (role === 'admin') {
       return {
-        ...s,
+        ...user,
         role: 'admin',
-        nama: s.nama || s.name || 'Admin BKK',
-        email: s.email || 'admin@smkn1purwosari.sch.id',
+        nama: user.nama || user.name || 'Admin BKK',
+        email: user.email || '',
         profilLengkap: true,
       }
     }
-  } catch (e) {}
 
-  return null
+    if (role === 'perusahaan') {
+      return {
+        ...user,
+        role: 'perusahaan',
+        nama: user.nama || user.name || 'Perusahaan',
+        email: user.email || '',
+        profilLengkap: true,
+      }
+    }
+
+    return null
+  } catch (e) {
+    console.error('Gagal membaca sesi:', e)
+    return null
+  }
 }
 
 const sesi = ref(bacaSesi())
+
 const isAdmin = computed(() => sesi.value?.role === 'admin')
 const isAlumni = computed(() => sesi.value?.role === 'alumni')
 
-// Dua huruf pertama dari nama alumni, misalnya "Nanda Rezqy" -> "NR".
+const labelRole = computed(() => {
+  const role = sesi.value?.role
+
+  if (role === 'admin') return 'Admin'
+  if (role === 'alumni') return 'Alumni'
+  if (role === 'perusahaan') return 'Perusahaan'
+
+  return ''
+})
+
 const inisial = computed(() =>
   (sesi.value?.nama || 'Alumni')
     .trim()
@@ -49,62 +83,69 @@ const inisial = computed(() =>
     .slice(0, 2)
     .map((k) => k[0])
     .join('')
-    .toUpperCase(),
+    .toUpperCase()
 )
 
-// Pop-up profil alumni (muncul otomatis jika profil belum lengkap)
-const popup = ref(!!sesi.value && isAlumni.value && !sesi.value.profilLengkap)
-// Jendela mengambang profil admin (muncul saat badge profil admin diklik)
-const adminMenuBuka = ref(false)
+const popup = ref(
+  !!sesi.value && isAlumni.value && !sesi.value.profilLengkap
+)
 
+const adminMenuBuka = ref(false)
 const wadah = ref(null)
 
-// Notifikasi lamaran (khusus alumni)
 const notifBuka = ref(false)
 const notif = ref([])
-const jumlahBaru = computed(() => notif.value.filter((n) => n.baru).length)
+
+const jumlahBaru = computed(() =>
+  notif.value.filter((n) => n.baru).length
+)
+
+const emit = defineEmits(['status'])
+
+watch(
+  sesi,
+  (value) => {
+    emit('status', !!value)
+  },
+  { immediate: true }
+)
 
 function muatNotif() {
-  notif.value = isAlumni.value && sesi.value?.email ? daftarNotifikasi(sesi.value.email) : []
+  notif.value =
+    isAlumni.value && sesi.value?.email
+      ? daftarNotifikasi(sesi.value.email)
+      : []
 }
 
 function togelNotif() {
   popup.value = false
   adminMenuBuka.value = false
+
   muatNotif()
   notifBuka.value = !notifBuka.value
 }
 
 function bukaNotif(n) {
   tandaiNotifikasi(sesi.value.email, [n.id])
+
   notifBuka.value = false
-  router.push(n.tujuan)
+  muatNotif()
+
+  if (n.tujuan) {
+    router.push(n.tujuan)
+  }
 }
 
 function bacaSemua() {
+  if (!sesi.value?.email) return
+
   tandaiNotifikasi(
     sesi.value.email,
-    notif.value.map((n) => n.id),
+    notif.value.map((n) => n.id)
   )
+
   muatNotif()
 }
-
-const emit = defineEmits(['status'])
-watch(sesi, (s) => emit('status', !!s), { immediate: true })
-
-const route = useRoute()
-watch(
-  () => route.path,
-  () => {
-    sesi.value = bacaSesi()
-    popup.value = !!sesi.value && isAlumni.value && !sesi.value.profilLengkap
-    adminMenuBuka.value = false
-    notifBuka.value = false
-    muatNotif()
-  },
-)
-
-const router = useRouter()
 
 function klikProfil() {
   if (isAdmin.value) {
@@ -114,18 +155,35 @@ function klikProfil() {
     return
   }
 
-  // Alumni: klik profil langsung masuk ke Portal Alumni
-  popup.value = false
-  router.push('/alumni')
+  if (isAlumni.value) {
+    popup.value = false
+    router.push('/alumni/profil')
+    return
+  }
+
+  if (sesi.value?.role === 'perusahaan') {
+    router.push('/perusahaan')
+  }
 }
 
-function logoutAdmin() {
+async function logoutAdmin() {
   try {
-    localStorage.removeItem(SESI_KEY)
-  } catch (e) {}
-  sesi.value = null
-  adminMenuBuka.value = false
-  router.push('/login')
+    await logout()
+
+    localStorage.removeItem('token')
+    localStorage.removeItem('user')
+
+    sesi.value = null
+    adminMenuBuka.value = false
+    notifBuka.value = false
+    popup.value = false
+
+    window.dispatchEvent(new Event('auth-changed'))
+
+    await router.push('/login')
+  } catch (e) {
+    console.error('Gagal logout:', e)
+  }
 }
 
 function klikLuar(e) {
@@ -145,26 +203,62 @@ function tekanTombol(e) {
 }
 
 function sinkron(e) {
-  if (e.key === SESI_KEY) {
+  if (
+    e.type === 'auth-changed' ||
+    e.key === 'token' ||
+    e.key === 'user'
+  ) {
     sesi.value = bacaSesi()
+
+    popup.value =
+      !!sesi.value &&
+      isAlumni.value &&
+      !sesi.value.profilLengkap
+
     adminMenuBuka.value = false
+    notifBuka.value = false
   }
+
   muatNotif()
 }
 
+watch(
+  () => route.path,
+  () => {
+    sesi.value = bacaSesi()
+
+    popup.value =
+      !!sesi.value &&
+      isAlumni.value &&
+      !sesi.value.profilLengkap
+
+    adminMenuBuka.value = false
+    notifBuka.value = false
+
+    muatNotif()
+  }
+)
+
 onMounted(() => {
+  sesi.value = bacaSesi()
   muatNotif()
+
   document.addEventListener('click', klikLuar)
+
   window.addEventListener('keydown', tekanTombol)
   window.addEventListener('storage', sinkron)
+  window.addEventListener('auth-changed', sinkron)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', klikLuar)
+
   window.removeEventListener('keydown', tekanTombol)
   window.removeEventListener('storage', sinkron)
+  window.removeEventListener('auth-changed', sinkron)
 })
 </script>
+
 
 <template>
   <!-- belum login: tampilkan tombol bawaan navbar -->
@@ -263,7 +357,7 @@ onBeforeUnmount(() => {
 
         <span class="alumni__teks">
           <strong>{{ sesi.nama }}</strong>
-          <small>{{ isAdmin ? 'Admin' : 'Alumni' }}</small>
+          <small>{{ labelRole }}</small>
         </span>
       </button>
 

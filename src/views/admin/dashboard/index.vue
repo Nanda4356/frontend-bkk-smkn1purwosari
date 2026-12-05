@@ -1,11 +1,8 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import Api from '@/api/index.ts'
 
 /* ============ SUMBER DATA (API) ============ */
-// GET /api/admin/dashboard         -> statistik, keterserapan, pengumuman, aktivitas
-// GET /api/admin/dashboard/lamaran -> tabel lamaran terbaru (paginasi dari server)
-const API = import.meta.env.VITE_API_URL ?? '/api'
-
 const loading = ref(true)
 const error = ref('')
 
@@ -30,32 +27,30 @@ const total = ref(0)
 const page = ref(1)
 const perPage = 4
 
-async function getJson(url) {
-  const res = await fetch(url, {
-    headers: {
-      Accept: 'application/json',
-      // Authorization: `Bearer ${token}`,   // aktifkan jika memakai Sanctum token
-    },
-    // credentials: 'include',                // aktifkan jika memakai Sanctum cookie
-  })
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
-  return res.json()
+async function getJson(url, params = {}) {
+  const res = await Api.get(url, { params })
+  return res.data
 }
 
 async function muatDashboard() {
-  dash.value = await getJson(`${API}/admin/dashboard`)
+  dash.value = await getJson('/admin/dashboard')
 }
 
 async function muatLamaran() {
-  const r = await getJson(`${API}/admin/dashboard/lamaran?page=${page.value}&per_page=${perPage}`)
-  lamaranRaw.value = r.data
-  total.value = r.total
+  const r = await getJson('/admin/dashboard/lamaran', {
+    page: page.value,
+    per_page: perPage,
+  })
+  lamaranRaw.value = r.data ?? []
+  total.value = r.total ?? 0
 }
 
 async function muatSemua() {
   error.value = ''
   const hasil = await Promise.allSettled([muatDashboard(), muatLamaran()])
-  if (hasil.some((h) => h.status === 'rejected')) error.value = 'Sebagian data dashboard gagal dimuat.'
+  if (hasil.some((h) => h.status === 'rejected')) {
+    error.value = 'Sebagian data dashboard gagal dimuat.'
+  }
   loading.value = false
 }
 
@@ -68,7 +63,10 @@ onMounted(() => {
   muatSemua()
   document.addEventListener('visibilitychange', saatTabAktif)
 })
-onUnmounted(() => document.removeEventListener('visibilitychange', saatTabAktif))
+
+onUnmounted(() => {
+  document.removeEventListener('visibilitychange', saatTabAktif)
+})
 
 /* ============ UTIL ============ */
 const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
@@ -86,13 +84,14 @@ function formatTanggal(iso) {
 }
 
 function waktuLalu(iso) {
+  if (!iso) return '-'
   const hari = Math.round((new Date(today()) - new Date(iso.slice(0, 10))) / 86400000)
   if (hari <= 0) return 'Hari ini'
   if (hari === 1) return 'Kemarin'
   return `${hari} hari yang lalu`
 }
 
-const fmt = (n) => new Intl.NumberFormat('id-ID').format(n)
+const fmt = (n) => new Intl.NumberFormat('id-ID').format(n ?? 0)
 
 /* ============ KARTU STATISTIK ============ */
 const statistik = computed(() => ({
@@ -102,7 +101,7 @@ const statistik = computed(() => ({
 
 /* ============ GRAFIK KETERSERAPAN ============ */
 const bars = computed(() => {
-  const daftar = [...dash.value.keterserapan].sort((a, b) => a.year - b.year)
+  const daftar = [...(dash.value.keterserapan ?? [])].sort((a, b) => a.year - b.year)
   const tertinggi = Math.max(1, ...daftar.map((d) => d.total))
 
   return daftar.map((d) => ({
@@ -124,7 +123,7 @@ const toneSasaran = {
 }
 
 const pengumuman = computed(() =>
-  dash.value.pengumuman.map((p) => ({
+  (dash.value.pengumuman ?? []).map((p) => ({
     id: p.id,
     tag: p.sasaran,
     tone: toneSasaran[p.sasaran] || 'blue',
@@ -202,7 +201,7 @@ async function go(p) {
 /* ============ AKTIVITAS TERBARU ============ */
 // server sudah menggabungkan, mengurutkan, dan membatasi 4 item
 const aktivitas = computed(() =>
-  dash.value.aktivitas.map((a) => ({ ...a, time: waktuLalu(a.tanggal) })),
+  (dash.value.aktivitas ?? []).map((a) => ({ ...a, time: waktuLalu(a.tanggal) })),
 )
 </script>
 

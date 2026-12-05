@@ -1,374 +1,498 @@
 <script setup>
-import { ref, computed, nextTick, onMounted, onBeforeUnmount } from 'vue'
-import { RouterLink } from 'vue-router'
-import { sesi, perbaruiSesi } from '../sesi-alumni'
-import { ALUMNI_KEY, cariProfil, simpanProfil } from '../profil-alumni'
-import { cariAkunAlumni } from '../akun-alumni'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import Api from '@/api/index.ts'
+import { useToast } from '@/composables/useToast'
+import { cariAkunAlumni } from '@/views/alumni/akun-alumni.js'
+import { muatSesi, perbaruiSesi, sesi } from '@/views/alumni/sesi-alumni.js'
 
-const STATUS = {
-  belum: {
-    label: 'Belum Dilengkapi',
-    ikon: 'bi-info-circle',
-  },
-  menunggu: {
-    label: 'Menunggu Verifikasi',
-    ikon: 'bi-hourglass-split',
-  },
-  terverifikasi: {
-    label: 'Terverifikasi',
-    ikon: 'bi-patch-check',
-  },
-  perlu_perbaikan: {
-    label: 'Perlu Perbaikan',
-    ikon: 'bi-exclamation-triangle',
-  },
-}
-
-// Lanjutkan kode jurusanMap dan seterusnya...
-
-// Sama dengan daftar jurusan di halaman Data Alumni.
-const jurusanMap = {
-  RPL: 'Rekayasa Perangkat Lunak',
-  TKJ: 'Teknik Komputer dan Jaringan',
-  DKV: 'Desain Komunikasi Visual',
-  MKT: 'Mekatronika',
-  TL: 'Teknik Pengelasan',
-  TPM: 'Teknik Pemesinan',
-  TKR: 'Teknik Kendaraan Ringan',
-  TBKR: 'Teknik Bodi Kendaraan Ringan',
-  APHP: 'Agribisnis Pengolahan Hasil Pertanian',
-  ATPH: 'Agribisnis Tanaman Pangan dan Hortikultura',
-}
+const { showToast } = useToast()
 
 const MAKS_CV = 5 * 1024 * 1024
-// Isi CV hanya muat disimpan di browser jika ukurannya kecil.
-const MAKS_SIMPAN_ISI = 1024 * 1024
+const TAHUN_MIN = 2000
+const TAHUN_MAKS = new Date().getFullYear()
 
-const profil = ref(sesi.value ? cariProfil(sesi.value.email) : null)
-const modeEdit = ref(!profil.value)
+const JURUSAN_FALLBACK = {
+  RPL: 'Rekayasa Perangkat Lunak',
+  TKJ: 'Teknik Komputer dan Jaringan',
+  MM: 'Multimedia',
+  AKL: 'Akuntansi dan Keuangan Lembaga',
+  OTKP: 'Otomatisasi dan Tata Kelola Perkantoran',
+  BDP: 'Bisnis Daring dan Pemasaran',
+}
 
-// Data dari Sign Up, dipakai selama profil belum pernah disimpan.
-const akun = sesi.value ? cariAkunAlumni(sesi.value.email) : null
+const STATUS_META = {
+  belum_lengkap: {
+    kelas: 'status--abu',
+    ikon: 'bi-dash-circle',
+    label: 'Belum Dilengkapi',
+    judul: 'Profil Belum Dilengkapi',
+    teks: 'Lengkapi data diri, kontak, dan unggah CV PDF agar profil dapat diverifikasi admin BKK.',
+  },
+  menunggu: {
+    kelas: 'status--kuning',
+    ikon: 'bi-hourglass-split',
+    label: 'Menunggu Verifikasi',
+    judul: 'Menunggu Verifikasi Admin',
+    teks: 'Data profil Anda sudah terkirim dan sedang diperiksa oleh tim BKK.',
+  },
+  terverifikasi: {
+    kelas: 'status--hijau',
+    ikon: 'bi-patch-check-fill',
+    label: 'Terverifikasi',
+    judul: 'Profil Terverifikasi',
+    teks: 'Data profil dan CV Anda sudah terverifikasi. Anda dapat melamar lowongan kerja.',
+  },
+  perlu_perbaikan: {
+    kelas: 'status--merah',
+    ikon: 'bi-exclamation-triangle-fill',
+    label: 'Perlu Perbaikan',
+    judul: 'Perlu Perbaikan Data',
+    teks: 'Admin BKK meminta perbaikan pada data profil Anda. Perbarui data lalu kirim ulang.',
+  },
+}
 
-function isiForm(p) {
+const jurusanMap = ref({ ...JURUSAN_FALLBACK })
+const profil = ref(null)
+const loading = ref(false)
+const modeEdit = ref(false)
+const menyimpan = ref(false)
+const membacaCv = ref(false)
+const errors = ref({})
+
+const formEl = ref(null)
+const inputCv = ref(null)
+
+const akun = computed(() => cariAkunAlumni(sesi.value?.email))
+
+function formatUkuran(bytes) {
+  const n = Number(bytes) || 0
+  if (!n) return '0 KB'
+  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
+}
+
+function normalisasiCv(cv) {
+  if (!cv) return null
+  if (typeof cv === 'string') {
+    const nama = cv.split('/').pop() || 'cv-alumni.pdf'
+    return { nama, ukuran: 'PDF', url: cv }
+  }
+  const nama = cv.nama ?? cv.name ?? cv.filename ?? 'cv-alumni.pdf'
+  const ukuran =
+    typeof cv.ukuran === 'number'
+      ? formatUkuran(cv.ukuran)
+      : typeof cv.size === 'number'
+        ? formatUkuran(cv.size)
+        : cv.ukuran ?? 'PDF'
+  const url = cv.url ?? cv.path ?? ''
+  return { nama, ukuran, url }
+}
+
+function normalisasiProfil(raw) {
+  if (!raw || typeof raw !== 'object') return null
+
+  const sumber =
+    raw.profil && typeof raw.profil === 'object'
+      ? raw.profil
+      : raw.data && typeof raw.data === 'object' && !Array.isArray(raw.data)
+        ? raw.data
+        : raw
+
+  if (!sumber || typeof sumber !== 'object') return null
+  if (!sumber.nama && !sumber.nama_lengkap && !sumber.nisn && !sumber.id) return null
+
   return {
-    nama: p?.nama ?? akun?.username ?? '',
-    nisn: p?.nisn ?? akun?.nisn ?? '',
-    jurusan: p?.jurusan ?? '',
-    tahun: p?.tahun ?? '',
-    telp: p?.telp ?? '',
-    alamat: p?.alamat ?? '',
-    cv: p?.cv ? { ...p.cv } : null,
+    id: sumber.id ?? null,
+    nama: sumber.nama ?? sumber.nama_lengkap ?? '',
+    nisn: sumber.nisn ? String(sumber.nisn) : '',
+    jurusan: sumber.jurusan ?? sumber.kode_jurusan ?? '',
+    tahun: sumber.tahun ?? sumber.tahun_lulus ?? '',
+    email: sumber.email ?? sumber.user?.email ?? raw.email ?? '',
+    telp: sumber.telp ?? sumber.no_hp ?? sumber.whatsapp ?? '',
+    alamat: sumber.alamat ?? '',
+    statusVerifikasi: sumber.statusVerifikasi ?? sumber.status_verifikasi ?? 'menunggu',
+    catatanPerbaikan: sumber.catatanPerbaikan ?? sumber.catatan_perbaikan ?? '',
+    perubahan: Array.isArray(sumber.perubahan) ? sumber.perubahan : [],
+    riwayat: Array.isArray(sumber.riwayat) ? sumber.riwayat : [],
+    cv: normalisasiCv(sumber.cv),
+    diperbarui: sumber.diperbarui ?? sumber.updated_at ?? '',
   }
 }
 
-const form = ref(isiForm(profil.value))
-const errors = ref({})
-const membacaCv = ref(false)
-
-const status = computed(() => {
-  if (!profil.value) return { kelas: 'belum', label: 'Belum Dilengkapi', ikon: 'bi-info-circle' }
-
-  const kode = profil.value.statusVerifikasi
-  return { kelas: kode, ...STATUS[kode] }
-})
-
-/* panel status verifikasi */
-const perluPerbaikan = computed(() => profil.value?.statusVerifikasi === 'perlu_perbaikan')
-
-const info = computed(() => {
-  const kode = profil.value?.statusVerifikasi
-
-  if (kode === 'menunggu') {
-    return {
-      ikon: 'bi-hourglass-split',
-      judul: 'Sedang Diperiksa',
-      teks: 'Data sudah terkirim. Tunggu pemeriksaan dari Admin BKK.',
-    }
-  }
-
-  if (kode === 'terverifikasi') {
-    return {
-      ikon: 'bi-patch-check',
-      judul: 'Data Terverifikasi',
-      teks: 'Data Anda sudah diperiksa dan disetujui Admin BKK.',
-    }
-  }
-
-  if (kode === 'perlu_perbaikan') {
-    return {
-      ikon: 'bi-exclamation-triangle',
-      judul: 'Perlu Diperbaiki',
-      teks: 'Perbaiki data sesuai catatan Admin, lalu kirim ulang.',
-    }
-  }
+function isiForm(p) {
+  const sumber = p ?? {}
+  const tahunVal = sumber.tahun ?? sumber.tahun_lulus ?? ''
 
   return {
-    ikon: 'bi-pencil-square',
-    judul: 'Profil Belum Dikirim',
-    teks: 'Isi semua data dan unggah CV, lalu simpan agar dapat diperiksa Admin.',
+    nama: sumber.nama ?? sumber.nama_lengkap ?? akun.value?.username ?? sesi.value?.nama ?? '',
+    nisn: sumber.nisn
+      ? String(sumber.nisn)
+      : akun.value?.nisn
+        ? String(akun.value.nisn)
+        : '',
+    jurusan: sumber.jurusan ?? sumber.kode_jurusan ?? '',
+    tahun: tahunVal ? String(tahunVal) : '',
+    email:
+      sumber.email ??
+      akun.value?.email ??
+      sesi.value?.email ??
+      sesi.value?.user?.email ??
+      '',
+    telp: sumber.telp ?? sumber.no_hp ?? sumber.whatsapp ?? '',
+    alamat: sumber.alamat ?? '',
+    cv: sumber.cv ? { ...sumber.cv } : null,
   }
+}
+
+const form = ref(isiForm(null))
+
+const statusKey = computed(() => {
+  if (!profil.value) return 'belum_lengkap'
+  return profil.value.statusVerifikasi || 'menunggu'
 })
 
-// Tahapan: dikirim -> diperiksa -> terverifikasi
+const status = computed(() => STATUS_META[statusKey.value] ?? STATUS_META.menunggu)
+const info = computed(() => status.value)
+const perluPerbaikan = computed(() => statusKey.value === 'perlu_perbaikan')
+
+const judulHalaman = computed(() =>
+  profil.value ? 'Profil Alumni' : 'Lengkapi Profil Alumni'
+)
+
+const deskripsiHalaman = computed(() =>
+  profil.value
+    ? 'Kelola data diri, kontak, dan dokumen CV Anda untuk kebutuhan verifikasi BKK.'
+    : 'Isi data profil Anda terlebih dahulu sebelum mengirim ke proses verifikasi admin BKK.'
+)
+
+const cvTampil = computed(() => {
+  if (modeEdit.value) {
+    return form.value.cv || profil.value?.cv || null
+  }
+  return profil.value?.cv || form.value.cv || null
+})
+
+const riwayat = computed(() => {
+  const list = profil.value?.riwayat
+  return Array.isArray(list) ? list : []
+})
+
 const tahapan = computed(() => {
-  const kode = profil.value?.statusVerifikasi
+  const adaProfil = Boolean(profil.value)
+  const adaCv = Boolean(cvTampil.value)
+  const s = statusKey.value
 
   return [
     {
-      judul: 'Data dikirim',
-      keadaan: kode ? 'selesai' : 'aktif',
+      judul: 'Data diri & kontak dilengkapi',
+      keadaan: adaProfil ? 'selesai' : 'aktif',
     },
     {
-      judul: kode === 'perlu_perbaikan' ? 'Perlu diperbaiki' : 'Diperiksa Admin',
+      judul: 'Dokumen CV PDF diunggah',
+      keadaan: adaCv ? 'selesai' : adaProfil ? 'aktif' : 'menunggu',
+    },
+    {
+      judul: 'Verifikasi admin BKK',
       keadaan:
-        kode === 'terverifikasi'
+        s === 'terverifikasi'
           ? 'selesai'
-          : kode === 'perlu_perbaikan'
+          : s === 'perlu_perbaikan'
             ? 'salah'
-            : kode === 'menunggu'
+            : adaProfil
               ? 'aktif'
-              : 'nanti',
-    },
-    {
-      judul: 'Terverifikasi',
-      keadaan: kode === 'terverifikasi' ? 'selesai' : 'nanti',
+              : 'menunggu',
     },
   ]
 })
 
-/* teks kepala halaman: sebelum profil pernah disimpan masih "Lengkapi" */
-const judulHalaman = computed(() => (profil.value ? 'Profil Alumni' : 'Lengkapi Profil Alumni'))
-
-const deskripsiHalaman = computed(() =>
-  profil.value
-    ? 'Data identitas, pendidikan, kontak, dan CV Anda untuk pendataan BKK SMKN 1 Purwosari.'
-    : 'Lengkapi identitas diri, data pendidikan, kontak, dan berkas CV untuk keperluan pendataan BKK SMKN 1 Purwosari.',
-)
-
-const riwayat = computed(() => [...(profil.value?.riwayat ?? [])].reverse().slice(0, 4))
-
-function fmtWaktu(iso) {
-  if (!iso) return '-'
-
-  return new Date(iso).toLocaleString('id-ID', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-/* tanda untuk kolom yang diubah */
 function berubah(field) {
   if (!modeEdit.value || !profil.value) return false
-
   if (field === 'cv') {
-    return JSON.stringify(form.value.cv) !== JSON.stringify(isiForm(profil.value).cv)
+    return Boolean(form.value.cv?.file)
+  }
+  const awal = String(profil.value[field] ?? '').trim()
+  const sekarang = String(form.value[field] ?? '').trim()
+  return awal !== sekarang
+}
+
+const jumlahPerubahan = computed(() => {
+  if (!modeEdit.value) return 0
+  const daftarField = ['nama', 'nisn', 'jurusan', 'tahun', 'telp', 'alamat', 'cv']
+  return daftarField.filter((f) => berubah(f)).length
+})
+
+function rapikanAngka(field, maksPanjang) {
+  const bersih = String(form.value[field] ?? '').replace(/\D+/g, '').slice(0, maksPanjang)
+  form.value[field] = bersih
+}
+
+function validasi() {
+  const e = {}
+  const f = form.value
+
+  if (!String(f.nama ?? '').trim()) {
+    e.nama = 'Nama lengkap wajib diisi.'
   }
 
-  return String(form.value[field]).trim() !== String(profil.value[field] ?? '').trim()
+  const nisn = String(f.nisn ?? '').trim()
+  if (!/^\d{10}$/.test(nisn)) {
+    e.nisn = 'NISN harus terdiri dari 10 digit angka.'
+  }
+
+  if (!String(f.jurusan ?? '').trim()) {
+    e.jurusan = 'Jurusan wajib dipilih.'
+  }
+
+  const tahunAngka = Number(f.tahun)
+  if (!/^\d{4}$/.test(String(f.tahun ?? '').trim()) || tahunAngka < TAHUN_MIN || tahunAngka > TAHUN_MAKS) {
+    e.tahun = `Tahun lulus harus antara ${TAHUN_MIN} dan ${TAHUN_MAKS}.`
+  }
+
+  const telp = String(f.telp ?? '').trim()
+  if (telp && !/^[0-9+\-\s()]{7,20}$/.test(telp)) {
+    e.telp = 'Format nomor telepon/WhatsApp tidak valid.'
+  }
+
+  if (!String(f.alamat ?? '').trim()) {
+    e.alamat = 'Alamat lengkap wajib diisi.'
+  }
+
+  const punyaCv = Boolean(f.cv?.file || f.cv?.url || profil.value?.cv?.url || profil.value?.cv?.nama)
+  if (!punyaCv) {
+    e.cv = 'Dokumen CV (PDF) wajib diunggah.'
+  }
+
+  errors.value = e
+  return Object.keys(e).length === 0
 }
 
-const jumlahPerubahan = computed(
-  () =>
-    ['nama', 'nisn', 'jurusan', 'tahun', 'telp', 'alamat', 'cv'].filter(berubah).length,
-)
+function pilihCv(event) {
+  const berkas = event.target?.files?.[0]
+  if (!berkas) return
 
-/* notifikasi */
-const toast = ref('')
-let toastTimer
+  errors.value.cv = ''
+  membacaCv.value = true
 
-function showToast(t) {
-  toast.value = t
-  clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => (toast.value = ''), 3200)
+  try {
+    const isPdf =
+      berkas.type === 'application/pdf' || berkas.name.toLowerCase().endsWith('.pdf')
+    if (!isPdf) {
+      errors.value.cv = 'Berkas harus berformat PDF.'
+      showToast('Hanya berkas PDF yang diperbolehkan.', 'error')
+      return
+    }
+
+    if (berkas.size > MAKS_CV) {
+      errors.value.cv = 'Ukuran berkas maksimal 5 MB.'
+      showToast('Ukuran CV melebihi batas maksimal 5 MB.', 'error')
+      return
+    }
+
+    form.value.cv = {
+      nama: berkas.name,
+      ukuran: formatUkuran(berkas.size),
+      url: URL.createObjectURL(berkas),
+      file: berkas,
+    }
+    showToast(`CV "${berkas.name}" siap diunggah.`, 'info')
+  } finally {
+    membacaCv.value = false
+    if (event.target) event.target.value = ''
+  }
 }
 
-/* edit dan batal */
-const formEl = ref(null)
+function lihatCv() {
+  const target = cvTampil.value
+  if (!target?.url) {
+    showToast('Pratinjau CV belum tersedia.', 'warning')
+    return
+  }
+  window.open(target.url, '_blank', 'noopener,noreferrer')
+}
 
 async function mulaiEdit() {
+  if (menyimpan.value) return
+
   form.value = isiForm(profil.value)
   errors.value = {}
   modeEdit.value = true
 
-  // arahkan ke form dan aktifkan kolom pertama
   await nextTick()
   formEl.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  formEl.value?.querySelector('input')?.focus({ preventScroll: true })
+
+  const targetFokus = formEl.value?.querySelector(
+    'input:not([readonly]):not([disabled]), select:not([disabled]), textarea:not([disabled])'
+  )
+  targetFokus?.focus({ preventScroll: true })
 }
 
 function batal() {
   form.value = isiForm(profil.value)
   errors.value = {}
   modeEdit.value = false
+  showToast('Perubahan dibatalkan.', 'info')
 }
 
-function rapikanAngka(field, panjang) {
-  form.value[field] = String(form.value[field]).replace(/\D/g, '').slice(0, panjang)
-}
-
-/* berkas CV */
-const inputCv = ref(null)
-const berkasSesi = new Map()
-
-const ukuranTeks = (b) =>
-  b >= 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`
-
-function pilihCv(e) {
-  const f = e.target.files?.[0]
-  e.target.value = ''
-  if (!f) return
-
-  if (!/\.pdf$/i.test(f.name) || (f.type && f.type !== 'application/pdf')) {
-    errors.value.cv = 'CV harus berformat PDF.'
-    return
-  }
-
-  if (f.size > MAKS_CV) {
-    errors.value.cv = 'Ukuran CV maksimal 5 MB.'
-    return
-  }
-
-  errors.value.cv = ''
-
-  const kunci = `alumni-${Date.now()}`
-  const berkas = { nama: f.name, ukuran: ukuranTeks(f.size), kunci }
-  berkasSesi.set(kunci, URL.createObjectURL(f))
-
-  if (f.size > MAKS_SIMPAN_ISI) {
-    form.value.cv = berkas
-    return
-  }
-
-  membacaCv.value = true
-  const r = new FileReader()
-
-  r.onload = () => {
-    form.value.cv = { ...berkas, url: r.result }
-    membacaCv.value = false
-  }
-
-  r.onerror = () => {
-    errors.value.cv = 'Berkas gagal dibaca. Coba pilih ulang.'
-    membacaCv.value = false
-  }
-
-  r.readAsDataURL(f)
-}
-
-const cvTampil = computed(() => (modeEdit.value ? form.value.cv : profil.value?.cv))
-
-async function lihatCv() {
-  const c = cvTampil.value
-  const sumber = c?.url || berkasSesi.get(c?.kunci)
-
-  if (!sumber) {
-    showToast('Isi berkas tidak tersedia. File asli perlu disimpan di server.')
-    return
-  }
-
-  const tab = window.open('', '_blank')
-
-  if (!tab) {
-    showToast('Izinkan pop-up untuk melihat CV.')
-    return
-  }
-
-  tab.opener = null
-
-  if (sumber.startsWith('data:')) {
-    const isi = await (await fetch(sumber)).blob()
-    tab.location.href = URL.createObjectURL(new Blob([isi], { type: 'application/pdf' }))
-  } else {
-    tab.location.href = sumber
-  }
-}
-
-/* validasi dan simpan */
-function validasi() {
-  const e = {}
-  const f = form.value
-  const tahun = Number(f.tahun)
-
-  if (f.nama.trim().length < 3) e.nama = 'Nama lengkap wajib diisi.'
-  if (!/^\d{10}$/.test(f.nisn)) e.nisn = 'NISN harus 10 angka.'
-  if (!jurusanMap[f.jurusan]) e.jurusan = 'Pilih jurusan.'
-
-  if (!/^\d{4}$/.test(String(f.tahun)) || tahun < 1990 || tahun > new Date().getFullYear()) {
-    e.tahun = 'Isi tahun lulus yang benar, contoh 2025.'
-  }
-
-  const angka = f.telp.replace(/\D/g, '')
-
-  if (!/^\+?[\d\s-]+$/.test(f.telp.trim()) || angka.length < 9 || angka.length > 15) {
-    e.telp = 'Isi nomor WhatsApp yang benar.'
-  }
-
-  if (f.alamat.trim().length < 15) e.alamat = 'Isi alamat lengkap.'
-  if (!f.cv) e.cv = 'CV wajib diunggah.'
-
-  errors.value = e
-
-  return Object.keys(e).length === 0
-}
-
-function simpan() {
-  if (!modeEdit.value || membacaCv.value || !sesi.value) return
+async function simpan() {
+  if (!modeEdit.value || membacaCv.value || menyimpan.value) return
 
   if (!validasi()) {
-    showToast('Periksa kembali data yang belum benar.')
+    showToast('Periksa kembali isian yang masih belum sesuai.', 'error')
+    const fieldPertamaError = formEl.value?.querySelector('.isian em, .err')
+    fieldPertamaError?.scrollIntoView({ behavior: 'smooth', block: 'center' })
     return
   }
 
-  const f = form.value
-  const hasil = simpanProfil(sesi.value.email, {
-    nama: f.nama.trim(),
-    nisn: f.nisn,
-    jurusan: f.jurusan,
-    tahun: Number(f.tahun),
-    telp: f.telp.trim(),
-    alamat: f.alamat.trim(),
-    cv: f.cv,
-  })
+  menyimpan.value = true
+  errors.value = {}
 
-  if (!hasil.ok) {
-    if (hasil.field) errors.value = { [hasil.field]: hasil.pesan }
-    showToast(hasil.pesan)
-    return
+  try {
+    const f = form.value
+    const payload = new FormData()
+    payload.append('nama', String(f.nama ?? '').trim())
+    payload.append('nisn', String(f.nisn ?? '').trim())
+    payload.append('jurusan', String(f.jurusan ?? '').trim())
+    payload.append('tahun', String(Number(f.tahun)))
+    payload.append('telp', String(f.telp ?? '').trim())
+    payload.append('alamat', String(f.alamat ?? '').trim())
+
+    if (f.cv?.file instanceof File) {
+      payload.append('cv', f.cv.file)
+    }
+
+    const res = await Api.post('/alumni/profil', payload, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+
+    const itemBaru = normalisasiProfil(res.data?.data ?? res.data)
+    if (itemBaru) {
+      profil.value = itemBaru
+      form.value = isiForm(itemBaru)
+      perbaruiSesi({
+        nama: itemBaru.nama || sesi.value?.nama,
+        email: itemBaru.email || sesi.value?.email,
+      })
+    }
+
+    modeEdit.value = false
+    showToast('Profil alumni berhasil disimpan.', 'success')
+  } catch (error) {
+    const statusHttp = error.response?.status
+    const dataError = error.response?.data
+
+    if (statusHttp === 422 && dataError?.errors && typeof dataError.errors === 'object') {
+      const mapped = {}
+      for (const [key, val] of Object.entries(dataError.errors)) {
+        mapped[key] = Array.isArray(val) ? val[0] : String(val)
+      }
+      errors.value = mapped
+      showToast(dataError.message || 'Terdapat kesalahan validasi dari server.', 'error')
+    } else {
+      showToast(dataError?.message || 'Gagal menyimpan profil ke server.', 'error')
+    }
+  } finally {
+    menyimpan.value = false
   }
-
-  profil.value = hasil.item
-  form.value = isiForm(hasil.item)
-  modeEdit.value = false
-  perbaruiSesi({ nama: hasil.item.nama, profilLengkap: true })
-  showToast(hasil.pesan)
 }
 
-// Status ikut berubah jika admin memeriksa data di tab lain.
-function sinkron(e) {
-  if (e.key !== ALUMNI_KEY || !sesi.value) return
-
-  profil.value = cariProfil(sesi.value.email)
-
-  if (!profil.value) modeEdit.value = true
-  else if (!modeEdit.value) form.value = isiForm(profil.value)
+function fmtWaktu(iso) {
+  if (!iso) return ''
+  const tgl = new Date(iso)
+  if (Number.isNaN(tgl.getTime())) return String(iso)
+  return new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(tgl)
 }
 
-onMounted(() => window.addEventListener('storage', sinkron))
+async function muatJurusan() {
+  try {
+    const res = await Api.get('/jurusans')
+    const list = Array.isArray(res.data?.data) ? res.data.data : Array.isArray(res.data) ? res.data : []
+    if (list.length) {
+      const mapBaru = {}
+      for (const item of list) {
+        if (item?.kode && item?.nama) {
+          mapBaru[item.kode] = item.nama
+        }
+      }
+      if (Object.keys(mapBaru).length) {
+        jurusanMap.value = mapBaru
+      }
+    }
+  } catch (_) {
+    // Tetap gunakan JURUSAN_FALLBACK jika endpoint tidak tersedia
+  }
+}
+
+async function fetchDataAlumni() {
+  loading.value = true
+  try {
+    const res = await Api.get('/alumni/profil')
+    const body = res.data ?? {}
+    const rawData = body.data ?? body.profil ?? body
+    const dataAkun = body.akun ?? body.user ?? null
+
+    if (dataAkun?.email && !sesi.value?.email) {
+      perbaruiSesi({
+        email: dataAkun.email,
+        nama: dataAkun.nama || dataAkun.name || sesi.value?.nama,
+      })
+    }
+
+    const item = normalisasiProfil(rawData)
+    profil.value = item
+
+    form.value = isiForm(item ?? dataAkun)
+    if (!item) {
+      modeEdit.value = true
+    }
+  } catch (error) {
+    if (!profil.value) {
+      form.value = isiForm(null)
+      modeEdit.value = true
+    }
+    showToast(error.response?.data?.message || 'Gagal memuat data profil alumni.', 'error')
+  } finally {
+    loading.value = false
+  }
+}
+
+function onStorageChange(event) {
+  if (event.key === 'bkk-sesi') {
+    muatSesi()
+    if (!modeEdit.value) {
+      form.value = isiForm(profil.value)
+    }
+  }
+}
+
+watch(
+  () => sesi.value?.email,
+  (emailBaru) => {
+    if (emailBaru && !form.value.email) {
+      form.value.email = emailBaru
+    }
+  }
+)
+
+onMounted(async () => {
+  muatSesi()
+  window.addEventListener('storage', onStorageChange)
+  await Promise.all([muatJurusan(), fetchDataAlumni()])
+})
 
 onBeforeUnmount(() => {
-  window.removeEventListener('storage', sinkron)
-  clearTimeout(toastTimer)
+  window.removeEventListener('storage', onStorageChange)
 })
 </script>
 
 <template>
   <div class="page">
     <nav class="crumb">
-      <RouterLink to="/alumni">Dashboard</RouterLink>
+      <RouterLink to="/">Beranda</RouterLink>
       <span>/</span>
       <b>Profil Alumni</b>
     </nav>
@@ -376,7 +500,6 @@ onBeforeUnmount(() => {
     <header class="head">
       <div class="head__judul">
         <h1>{{ judulHalaman }}</h1>
-        <!-- status verifikasi baru muncul setelah profil disimpan -->
         <span v-if="profil" class="status" :class="status.kelas">
           <i class="bi" :class="status.ikon"></i> {{ status.label }}
         </span>
@@ -394,37 +517,32 @@ onBeforeUnmount(() => {
           </span>
         </div>
 
-        <!-- A. data diri -->
+        <!-- A. Data Diri -->
         <section class="bagian">
           <h2><i class="bi bi-person"></i> A. Data Diri</h2>
           <div class="grid">
             <label class="isian">
               <span>Nama Lengkap Sesuai Ijazah <i v-if="berubah('nama')" class="tanda">Diubah</i></span>
-              <input v-model="form.nama" type="text" placeholder="Nama sesuai ijazah" :disabled="!modeEdit" />
+              <input v-model="form.nama" type="text" placeholder="Nama sesuai ijazah"
+                :disabled="!modeEdit || menyimpan" />
               <em v-if="errors.nama">{{ errors.nama }}</em>
             </label>
             <label class="isian">
               <span>NISN <i v-if="berubah('nisn')" class="tanda">Diubah</i></span>
-              <input
-                v-model="form.nisn"
-                type="text"
-                inputmode="numeric"
-                placeholder="10 angka NISN"
-                :disabled="!modeEdit"
-                @input="rapikanAngka('nisn', 10)"
-              />
+              <input v-model="form.nisn" type="text" inputmode="numeric" placeholder="10 angka NISN"
+                :disabled="!modeEdit || menyimpan" @input="rapikanAngka('nisn', 10)" />
               <em v-if="errors.nisn">{{ errors.nisn }}</em>
             </label>
           </div>
         </section>
 
-        <!-- B. data pendidikan -->
+        <!-- B. Data Pendidikan -->
         <section class="bagian">
           <h2><i class="bi bi-mortarboard"></i> B. Data Pendidikan</h2>
           <div class="grid">
             <label class="isian">
               <span>Jurusan <i v-if="berubah('jurusan')" class="tanda">Diubah</i></span>
-              <select v-model="form.jurusan" :disabled="!modeEdit">
+              <select v-model="form.jurusan" :disabled="!modeEdit || menyimpan">
                 <option value="" disabled>Pilih jurusan</option>
                 <option v-for="(namaJurusan, kode) in jurusanMap" :key="kode" :value="kode">
                   {{ namaJurusan }} ({{ kode }})
@@ -434,47 +552,39 @@ onBeforeUnmount(() => {
             </label>
             <label class="isian">
               <span>Tahun Lulus <i v-if="berubah('tahun')" class="tanda">Diubah</i></span>
-              <input
-                v-model="form.tahun"
-                type="text"
-                inputmode="numeric"
-                placeholder="Contoh: 2025"
-                :disabled="!modeEdit"
-                @input="rapikanAngka('tahun', 4)"
-              />
+              <input v-model="form.tahun" type="text" inputmode="numeric" placeholder="Contoh: 2025"
+                :disabled="!modeEdit || menyimpan" @input="rapikanAngka('tahun', 4)" />
               <em v-if="errors.tahun">{{ errors.tahun }}</em>
             </label>
           </div>
         </section>
 
-        <!-- C. informasi kontak -->
+        <!-- C. Informasi Kontak -->
         <section class="bagian">
           <h2><i class="bi bi-telephone"></i> C. Informasi Kontak</h2>
           <div class="grid">
             <label class="isian">
               <span>Email</span>
-              <input :value="sesi?.email" type="email" readonly :disabled="!modeEdit" />
+              <input :value="form.email || sesi?.email || ''" type="email" readonly />
               <small>Sesuai email akun, tidak dapat diubah.</small>
             </label>
             <label class="isian">
               <span>No. Telepon / WhatsApp <i v-if="berubah('telp')" class="tanda">Diubah</i></span>
-              <input v-model="form.telp" type="tel" placeholder="Contoh: 0858-1234-5678" :disabled="!modeEdit" />
+              <input v-model="form.telp" type="tel" placeholder="Contoh: 0858-1234-5678"
+                :disabled="!modeEdit || menyimpan" />
               <em v-if="errors.telp">{{ errors.telp }}</em>
             </label>
           </div>
           <label class="isian">
             <span>Alamat Lengkap <i v-if="berubah('alamat')" class="tanda">Diubah</i></span>
-            <textarea
-              v-model="form.alamat"
-              rows="2"
+            <textarea v-model="form.alamat" rows="2"
               placeholder="Nama jalan, desa/kelurahan, kecamatan, kabupaten/kota, provinsi"
-              :disabled="!modeEdit"
-            ></textarea>
+              :disabled="!modeEdit || menyimpan"></textarea>
             <em v-if="errors.alamat">{{ errors.alamat }}</em>
           </label>
         </section>
 
-        <!-- D. dokumen pendukung -->
+        <!-- D. Dokumen Pendukung -->
         <section class="bagian">
           <div class="bagian__atas">
             <h2>
@@ -494,12 +604,8 @@ onBeforeUnmount(() => {
               <button v-if="cvTampil" type="button" class="btn btn--putih btn--sm" @click="lihatCv">
                 <i class="bi bi-eye"></i> Lihat CV
               </button>
-              <button
-                type="button"
-                class="btn btn--biru btn--sm"
-                :disabled="!modeEdit || membacaCv"
-                @click="inputCv.click()"
-              >
+              <button type="button" class="btn btn--biru btn--sm" :disabled="!modeEdit || membacaCv || menyimpan"
+                @click="inputCv.click()">
                 <i class="bi bi-upload"></i> {{ cvTampil ? 'Ganti CV' : 'Upload CV' }}
               </button>
               <input ref="inputCv" type="file" accept=".pdf,application/pdf" hidden @change="pilihCv" />
@@ -509,18 +615,27 @@ onBeforeUnmount(() => {
         </section>
 
         <footer class="aksi">
-          <button v-if="profil && modeEdit" type="button" class="btn btn--putih" @click="batal">Batal</button>
-          <button v-if="profil" type="button" class="btn btn--muda" :disabled="modeEdit" @click="mulaiEdit">
+          <button v-if="profil && modeEdit" type="button" class="btn btn--putih" :disabled="menyimpan" @click="batal">
+            Batal
+          </button>
+          <button v-if="profil" type="button" class="btn btn--muda" :disabled="modeEdit || menyimpan"
+            @click="mulaiEdit">
             <i class="bi bi-pencil"></i> {{ perluPerbaikan ? 'Perbaiki Data' : 'Edit Profil' }}
           </button>
-          <button type="submit" class="btn btn--biru" :disabled="!modeEdit || membacaCv">
+          <button type="submit" class="btn btn--biru" :disabled="!modeEdit || membacaCv || menyimpan">
             <i class="bi" :class="perluPerbaikan ? 'bi-send' : 'bi-floppy'"></i>
-            {{ perluPerbaikan ? 'Kirim Ulang Verifikasi' : 'Simpan Profil' }}
+            {{
+              menyimpan
+                ? 'Menyimpan...'
+                : perluPerbaikan
+                  ? 'Kirim Ulang Verifikasi'
+                  : 'Simpan Profil'
+            }}
           </button>
         </footer>
       </form>
 
-      <!-- panel status verifikasi -->
+      <!-- Panel Status Verifikasi -->
       <aside v-if="profil" class="samping">
         <section class="panel verif" :class="status.kelas">
           <div class="verif__atas">
@@ -564,8 +679,6 @@ onBeforeUnmount(() => {
         </section>
       </aside>
     </div>
-
-    <div v-if="toast" class="toast" role="status">{{ toast }}</div>
   </div>
 </template>
 
@@ -736,7 +849,7 @@ onBeforeUnmount(() => {
   font-weight: 700;
 }
 
-.verif > p {
+.verif>p {
   margin: 10px 0 0;
   font-size: 10.5px;
   line-height: 1.6;
@@ -981,15 +1094,15 @@ onBeforeUnmount(() => {
   gap: 5px;
 }
 
-.isian + .isian {
+.isian+.isian {
   margin-top: 10px;
 }
 
-.grid .isian + .isian {
+.grid .isian+.isian {
   margin-top: 0;
 }
 
-.grid + .isian {
+.grid+.isian {
   margin-top: 12px;
 }
 
