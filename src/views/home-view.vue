@@ -1,13 +1,13 @@
 
 <script setup>
-import HeroSection from '../components/landing-page/hero-section.vue'
-import FeatureCard from '../components/landing-page/feature-card.vue'
-import AboutSection from '../components/landing-page/about-section.vue'
-import JobSection from '../components/landing-page/job-section.vue'
-import PartnerSection from '../components/landing-page/partner-section.vue'
-import NewsSection from '../components/landing-page/news-section.vue'
-import CtaSection from '../components/landing-page/cta-section.vue'
-import FooterSection from '../components/landing-page/footer-section.vue'
+import HeroSection from '../components/landing-page-public/hero-section.vue'
+import FeatureCard from '../components/landing-page-public/feature-card.vue'
+import AboutSection from '../components/landing-page-public/about-section.vue'
+import JobSection from '../components/landing-page-public/job-section.vue'
+import PartnerSection from '../components/landing-page-public/partner-section.vue'
+import NewsSection from '../components/landing-page-public/news-section.vue'
+import CtaSection from '../components/landing-page-public/cta-section.vue'
+import FooterSection from '../components/landing-page-public/footer-section.vue'
 
 const cards = [
   {
