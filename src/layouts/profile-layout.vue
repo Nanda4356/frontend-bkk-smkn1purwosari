@@ -1,10 +1,7 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
-import Api from '../api/index.ts'
-import { sesi, muatSesi, hapusSesi } from '../views/alumni/sesi-alumni.js'
-import { cariProfil } from '../views/alumni/profil-alumni.js'
-import { daftarNotifikasi, tandaiNotifikasi } from '../views/alumni/notifikasi-alumni.js'
+import Api from '../api/index.js'
 
 const route = useRoute()
 const router = useRouter()
@@ -17,187 +14,146 @@ const IKON_NOTIF = {
   perbaikan: 'bi-exclamation-lg',
 }
 
+// jenis notifikasi di database -> kode tampilan
+const KODE_JENIS = {
+  info: 'diproses',
+  disetujui: 'terverifikasi',
+  perlu_perbaikan: 'perbaikan',
+  ditolak: 'ditolak',
+  diterima: 'diterima',
+}
+
 const menuTerbuka = ref(false)
 const konfirmasiKeluar = ref(false)
 const keluarLoading = ref(false)
+const notifBuka = ref(false)
+const wadahNotif = ref(null)
 
-muatSesi()
+/* ---------- data akun (tabel users lewat /me) ---------- */
+const user = ref(null)
+
+async function fetchDataUser() {
+  try {
+    const response = await Api.get('/me')
+    user.value = response.data.user
+  } catch (error) {
+    console.error('Error fetching user:', error)
+    user.value = null
+  }
+}
+
+const nama = computed(() => profil.value?.nama || user.value?.name || 'Alumni')
+
+const inisial = computed(() =>
+  nama.value.trim().split(/\s+/).slice(0, 2).map((k) => k[0]).join('').toUpperCase()
+)
+
+const roleUser = computed(() => {
+  const role = user.value?.role
+  return role ? role.charAt(0).toUpperCase() + role.slice(1) : 'Alumni'
+})
 
 const profil = ref(null)
 
-const notifBuka = ref(false)
-const notif = ref([])
-const wadahNotif = ref(null)
-
-const jumlahBaru = computed(() =>
-  notif.value.filter((n) => n.baru).length,
-)
-
-function muatProfil() {
-  profil.value = sesi.value ? cariProfil(sesi.value.email) : null
-  notif.value = sesi.value ? daftarNotifikasi(sesi.value.email) : []
-}
-
-watch([() => route.path, sesi], muatProfil, { immediate: true })
-
-watch(
-  () => route.path,
-  () => {
-    notifBuka.value = false
-  },
-)
-
-const nama = computed(() =>
-  profil.value?.nama || sesi.value?.nama || 'Alumni',
-)
-
-const inisial = computed(() =>
-  nama.value
-    .trim()
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((k) => k[0])
-    .join('')
-    .toUpperCase(),
-)
-
-function kembaliBeranda() {
-  router.push('/')
-}
-
-const menu = [
-  { label: 'Profil', icon: 'bi-person-circle', to: '/alumni/profil' },
-  { label: 'Lamaran Saya', icon: 'bi-file-earmark-text', to: '/alumni/lamaran' },
-  { label: 'Pengaturan', icon: 'bi-gear', to: '/alumni/pengaturan' },
-]
-
-function aktif(m) {
-  return m.to === '/alumni'
-    ? route.path === '/alumni'
-    : route.path.startsWith(m.to)
-}
-
-const halaman = computed(() =>
-  menu.find(aktif)?.label ?? 'Portal Alumni',
-)
-
-function togelNotif() {
-  muatProfil()
-  notifBuka.value = !notifBuka.value
-}
-
-function bukaNotif(n) {
-  if (!sesi.value) return
-
-  tandaiNotifikasi(sesi.value.email, [n.id])
-  notifBuka.value = false
-  router.push(n.tujuan)
-}
-
-function bacaSemua() {
-  if (!sesi.value) return
-
-  tandaiNotifikasi(
-    sesi.value.email,
-    notif.value.map((n) => n.id),
-  )
-
-  muatProfil()
-}
-
-async function keluar() {
-  if (keluarLoading.value) return
-
-  keluarLoading.value = true
-
+async function fetchProfil() {
   try {
-    const token = localStorage.getItem('token')
-
-    await Api.post(
-      '/logout',
-      {},
-      {
-        headers: token
-          ? { Authorization: `Bearer ${token}` }
-          : {},
-      },
-    )
-  } catch (err) {
-    console.error('Gagal menghubungi API logout:', err)
-  } finally {
-    localStorage.removeItem('token')
-    localStorage.removeItem('user')
-
-    hapusSesi()
-
+    const res = await Api.get('/alumni/profil')
+    profil.value = res.data.data ?? res.data
+  } catch (error) {
     profil.value = null
-    notif.value = []
-    notifBuka.value = false
+  }
+}
+
+  /* ---------- navigasi ---------- */
+  function kembaliBeranda() {
+    router.push('/')
+  }
+
+  const menu = [
+    { label: 'Profil', icon: 'bi-person-circle', to: '/alumni/profil' },
+    { label: 'Lamaran Saya', icon: 'bi-file-earmark-text', to: '/alumni/lamaran' },
+    { label: 'Pengaturan', icon: 'bi-gear', to: '/alumni/pengaturan' },
+  ]
+
+  function aktif(m) {
+    return m.to === '/alumni' ? route.path === '/alumni' : route.path.startsWith(m.to)
+  }
+
+  const halaman = computed(() => menu.find(aktif)?.label ?? 'Portal Alumni')
+
+  // tutup panel notifikasi tiap pindah halaman
+  watch(() => route.path, () => { notifBuka.value = false })
+
+  /* ---------- logout ---------- */
+  async function keluar() {
+    if (keluarLoading.value) return
+    keluarLoading.value = true
+
+    try {
+      await Api.post('/logout')
+    } catch (err) {
+      console.error('Gagal menghubungi API logout:', err)
+    } finally {
+      localStorage.removeItem('token')
+      localStorage.removeItem('user')
+
+      user.value = null
+      notif.value = []
+      notifBuka.value = false
+      konfirmasiKeluar.value = false
+      menuTerbuka.value = false
+      keluarLoading.value = false
+
+      router.replace('/login')
+    }
+  }
+
+  /* ---------- event ---------- */
+  function klikLuar(e) {
+    if (wadahNotif.value && !wadahNotif.value.contains(e.target)) notifBuka.value = false
+  }
+
+  function tekanTombol(e) {
+    if (e.key !== 'Escape') return
     konfirmasiKeluar.value = false
     menuTerbuka.value = false
-
-    keluarLoading.value = false
-
-    router.replace('/login')
-  }
-}
-
-function klikLuar(e) {
-  if (wadahNotif.value && !wadahNotif.value.contains(e.target)) {
     notifBuka.value = false
   }
-}
 
-function tekanTombol(e) {
-  if (e.key !== 'Escape') return
+  onMounted(() => {
+    fetchDataUser()
+    fetchProfil()
+    document.addEventListener('click', klikLuar)
+    window.addEventListener('keydown', tekanTombol)
+    window.addEventListener('profil-diperbarui', fetchProfil)
+  })
 
-  konfirmasiKeluar.value = false
-  menuTerbuka.value = false
-  notifBuka.value = false
-}
-
-function sinkron() {
-  muatProfil()
-}
-
-onMounted(() => {
-  document.addEventListener('click', klikLuar)
-  window.addEventListener('keydown', tekanTombol)
-  window.addEventListener('storage', sinkron)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('click', klikLuar)
-  window.removeEventListener('keydown', tekanTombol)
-  window.removeEventListener('storage', sinkron)
-})
+  onBeforeUnmount(() => {
+    document.removeEventListener('click', klikLuar)
+    window.removeEventListener('keydown', tekanTombol)
+    window.removeEventListener('profil-diperbarui', fetchProfil)
+  })
 </script>
-
 
 <template>
   <div class="portal">
     <div v-if="menuTerbuka" class="backdrop" @click="menuTerbuka = false"></div>
 
-    <!-- sidebar -->
+    <!-- Sidebar -->
     <aside class="side" :class="{ open: menuTerbuka }">
       <div class="brand">
-        <span class="brand__logo"><i class="bi bi-mortarboard-fill"></i></span>
+        <span class="brand__logo">
+          <i class="bi bi-mortarboard-fill"></i>
+        </span>
+
         <div class="brand__teks">
           <strong>BKK SMKN 1</strong>
           <small>Purwosari</small>
         </div>
       </div>
 
-      <div class="user">
-        <span class="user__avatar">{{ inisial }}</span>
-        <div class="user__teks">
-          <strong :title="nama">{{ nama }}</strong>
-          <small :title="sesi?.email">{{ sesi?.email }}</small>
-        </div>
-        <span class="user__aktif"><i></i>Aktif</span>
-      </div>
-
       <p class="side__judul">Menu Navigasi</p>
+
       <nav class="nav">
         <RouterLink v-for="m in menu" :key="m.label" :to="m.to" class="link" :class="{ 'is-active': aktif(m) }"
           @click="menuTerbuka = false">
@@ -207,10 +163,12 @@ onBeforeUnmount(() => {
       </nav>
 
       <button type="button" class="keluar" @click="konfirmasiKeluar = true">
-        <i class="bi bi-box-arrow-right"></i> Keluar
+        <i class="bi bi-box-arrow-right"></i>
+        Keluar
       </button>
     </aside>
 
+    <!-- Body -->
     <div class="body">
       <header class="topbar">
         <button type="button" class="burger" aria-label="Menu" @click="menuTerbuka = true">
@@ -229,10 +187,12 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="topbar__kanan">
+          <!-- Notifikasi -->
           <div ref="wadahNotif" class="notif">
             <button type="button" class="lonceng" :class="{ 'is-buka': notifBuka }" aria-label="Notifikasi"
               :aria-expanded="notifBuka" @click="togelNotif">
               <i class="bi bi-bell"></i>
+
               <span v-if="jumlahBaru" class="lonceng__angka">
                 {{ jumlahBaru }}
               </span>
@@ -241,6 +201,7 @@ onBeforeUnmount(() => {
             <div v-if="notifBuka" class="panel" role="dialog" aria-label="Notifikasi">
               <header class="panel__kepala">
                 <h4>Notifikasi</h4>
+
                 <span v-if="jumlahBaru" class="panel__baru">
                   {{ jumlahBaru }} Baru
                 </span>
@@ -256,18 +217,24 @@ onBeforeUnmount(() => {
                     <span class="butir__isi">
                       <strong>
                         {{ n.judul }}
+
                         <i v-if="n.baru" class="butir__titik"></i>
                       </strong>
+
                       <span>{{ n.teks }}</span>
+
                       <small>
-                        <i class="bi bi-clock"></i> {{ n.waktu }}
+                        <i class="bi bi-clock"></i>
+                        {{ n.waktu }}
                       </small>
                     </span>
                   </button>
                 </li>
               </ul>
 
-              <p v-else class="panel__nihil">Belum ada notifikasi.</p>
+              <p v-else class="panel__nihil">
+                Belum ada notifikasi.
+              </p>
 
               <footer v-if="jumlahBaru" class="panel__kaki">
                 <button type="button" @click="bacaSemua">
@@ -279,32 +246,50 @@ onBeforeUnmount(() => {
 
           <i class="garis"></i>
 
+          <!-- Akun -->
           <RouterLink to="/alumni/profil" class="akun" aria-label="Profil">
-            <span class="akun__avatar">{{ inisial }}</span>
+            <span class="akun__avatar">
+              {{ inisial }}
+            </span>
+
             <span class="akun__teks">
               <strong>{{ nama }}</strong>
-              <small>Alumni</small>
+              <small>{{ roleUser }}</small>
             </span>
           </RouterLink>
         </div>
       </header>
+
+      <!-- Konten Halaman -->
       <main class="content">
         <RouterView />
       </main>
     </div>
 
-    <!-- konfirmasi keluar -->
+    <!-- Konfirmasi Keluar -->
     <div v-if="konfirmasiKeluar" class="konfirm" @click.self="konfirmasiKeluar = false">
       <div class="konfirm__box" role="dialog" aria-modal="true" aria-labelledby="judul-keluar">
         <div class="konfirm__body">
-          <span class="konfirm__ikon"><i class="bi bi-box-arrow-right"></i></span>
+          <span class="konfirm__ikon">
+            <i class="bi bi-box-arrow-right"></i>
+          </span>
+
           <div>
-            <h3 id="judul-keluar">Keluar dari Akun?</h3>
-            <p>Anda perlu login lagi untuk membuka portal alumni.</p>
+            <h3 id="judul-keluar">
+              Keluar dari Akun?
+            </h3>
+
+            <p>
+              Anda perlu login lagi untuk membuka portal alumni.
+            </p>
           </div>
         </div>
+
         <footer class="konfirm__foot">
-          <button type="button" class="konfirm__batal" @click="konfirmasiKeluar = false">Batal</button>
+          <button type="button" class="konfirm__batal" @click="konfirmasiKeluar = false">
+            Batal
+          </button>
+
           <button type="button" class="konfirm__ya" :disabled="keluarLoading" @click="keluar">
             {{ keluarLoading ? 'Mengeluarkan...' : 'Ya, Keluar' }}
           </button>
@@ -313,6 +298,7 @@ onBeforeUnmount(() => {
     </div>
   </div>
 </template>
+
 
 <style scoped>
 .portal {
@@ -435,7 +421,7 @@ onBeforeUnmount(() => {
 }
 
 .side__judul {
-  margin: 20px 10px 8px;
+  margin: 12px 10px 8px;
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.08em;

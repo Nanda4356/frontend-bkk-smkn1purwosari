@@ -20,7 +20,7 @@ interface LamaranApi {
     jurusan?: string
     telp?: string
     no_telp?: string
-    tahun_lulus?: number
+    tahun?: number
   }
   lowongan?: {
     judul?: string
@@ -109,7 +109,7 @@ function dariApi(l: LamaranApi): Lamaran {
     catatan: l.catatan_perusahaan ?? '',
     cv: cv.split('/').pop() ?? '-',
     cvUkuran: '-',
-    tahun: l.alumni?.tahun_lulus ?? 0,
+    tahun: l.alumni?.tahun ?? 0,
     penutupan: l.lowongan?.batas_lamaran?.slice(0, 10) ?? '',
     diperbarui: l.updated_at?.slice(0, 10) ?? ''
   }

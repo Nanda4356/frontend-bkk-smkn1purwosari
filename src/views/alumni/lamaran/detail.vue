@@ -1,16 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
-import { sesi } from '../sesi-alumni'
-import { cariProfil } from '../profil-alumni'
-import {
-  LAMARAN_KEY,
-  STATUS_ALUMNI,
-  kodeStatus,
-  daftarLamaranSaya,
-  tahapanLamaran,
-  tglPanjang,
-} from '../lamaran-alumni.js'
 
 const route = useRoute()
 const profil = ref(null)
