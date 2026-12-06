@@ -1,11 +1,66 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Api from '@/api/index.ts'
-import { useToast } from '@/composables/useToast'
-import { cariAkunAlumni } from '@/views/alumni/akun-alumni.js'
-import { muatSesi, perbaruiSesi, sesi } from '@/views/alumni/sesi-alumni.js'
 
-const { showToast } = useToast()
+// Fallback aman jika proyek belum memiliki composable/helper terpisah
+function createFallbackToast() {
+  return {
+    showToast(message, type = 'info') {
+      const logFn = type === 'error' ? console.error : console.log
+      logFn(`[Toast:${type}]`, message)
+    },
+  }
+}
+
+const { showToast } =
+  typeof useToast === 'function' ? useToast() : createFallbackToast()
+
+const sesi = ref(null)
+
+function muatSesi() {
+  try {
+    const rawSesi = localStorage.getItem('bkk-sesi')
+    if (rawSesi) {
+      sesi.value = JSON.parse(rawSesi)
+      return
+    }
+
+    const rawUser = localStorage.getItem('user')
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser)
+      const u = parsed?.user || parsed?.data || parsed
+      sesi.value = u
+        ? {
+            email: u.email || '',
+            nama: u.nama || u.name || '',
+            role: u.role || 'alumni',
+            user: u,
+          }
+        : null
+    }
+  } catch {
+    sesi.value = null
+  }
+}
+
+function perbaruiSesi(patch = {}) {
+  const next = {
+    ...(sesi.value || {}),
+    ...patch,
+  }
+  sesi.value = next
+  try {
+    localStorage.setItem('bkk-sesi', JSON.stringify(next))
+  } catch {
+    // Abaikan jika storage tidak tersedia
+  }
+}
+
+function cariAkunAlumni(email) {
+  if (!email) return null
+  const u = sesi.value?.user || sesi.value
+  return u?.email === email ? u : null
+}
 
 const MAKS_CV = 5 * 1024 * 1024
 const TAHUN_MIN = 2000
@@ -409,7 +464,7 @@ function fmtWaktu(iso) {
 
 async function muatJurusan() {
   try {
-    const res = await Api.get('/jurusans')
+    const res = await Api.get('/jurusan')
     const list = Array.isArray(res.data?.data) ? res.data.data : Array.isArray(res.data) ? res.data : []
     if (list.length) {
       const mapBaru = {}
@@ -486,6 +541,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('storage', onStorageChange)
+  window.dispatchEvent(new Event('profil-diperbarui'))
 })
 </script>
 

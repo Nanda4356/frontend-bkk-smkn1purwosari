@@ -80,10 +80,35 @@ const formAlasan = ref(false)
 const alasan = ref('')
 const errorAlasan = ref('')
 
-const semuaCocok = computed(() =>
-  !!detail.value && cocok.value.length === detail.value.dataUtama.length
-)
-const diubah = field => detail.value?.perubahan.some(item => item.field === field)
+const dataUtamaList = computed(() => {
+  const d = detail.value;
+  if (!d) return [];
+
+  if (Array.isArray(d.dataUtama) && d.dataUtama.length > 0) {
+    return d.dataUtama;
+  }
+
+  return [
+    { field: 'nisn', label: 'NISN', isi: d.nisn || '-' },
+    { field: 'telp', label: 'No. Telepon', isi: d.telp || '-' },
+    {
+      field: 'jurusan',
+      label: 'Jurusan',
+      isi: d.jurusan
+        ? `${d.jurusan} (${jurusanMap.value[d.jurusan] ?? d.jurusan})`
+        : '-'
+    },
+    { field: 'alamat', label: 'Alamat', isi: d.alamat || '-' },
+    { field: 'tahun', label: 'Tahun Lulus', isi: d.tahun || '-' }
+  ];
+});
+
+const semuaCocok = computed(() => {
+  const total = dataUtamaList.value.length;
+  const jumlahCocok = cocok.value?.length ?? 0;
+  return total > 0 && jumlahCocok === total;
+});
+const diubah = field => detail.value?.perubahan?.includes(field) ?? false
 
 function resetPemeriksaan() {
   cocok.value = []
@@ -371,7 +396,7 @@ onMounted(async () => {
         <div class="dm-body">
           <!-- kolom kiri: data alumni -->
           <div class="dm-main">
-            <div v-if="detail.perubahan.length" class="changes">
+            <div v-if="detail.perubahan?.length" class="changes">
               <h4>Perubahan yang perlu diperiksa</h4>
               <ul>
                 <li v-for="item in detail.perubahan" :key="item.field">
@@ -390,42 +415,23 @@ onMounted(async () => {
               </p>
 
               <div class="data">
-                <component :is="detail.statusVerifikasi === 'menunggu' ? 'label' : 'div'"
-                  v-for="baris in detail.dataUtama" :key="baris.field" class="data__baris"
-                  :class="{ changed: diubah(baris.field), checked: cocok.includes(baris.field) }">
+                <component :is="detail.statusVerifikasi === 'menunggu' ? 'label' : 'div'" v-for="baris in dataUtamaList"
+                  :key="baris.field" class="data__baris" :class="{
+                    changed: diubah(baris.field),
+                    checked: cocok.includes(baris.field)
+                  }">
                   <span class="data__label">{{ baris.label }}</span>
                   <span class="data__isi">{{ baris.isi }}</span>
                   <span v-if="detail.statusVerifikasi === 'menunggu'" class="data__cek">
                     <input v-model="cocok" type="checkbox" :value="baris.field" /> Sesuai
                   </span>
                 </component>
-
-                <div class="data__baris" :class="{ changed: diubah('nisn') }">
-                  <span class="data__label">NISN</span>
-                  <span class="data__isi">{{ detail.nisn || '-' }}</span>
-                </div>
-                <div class="data__baris" :class="{ changed: diubah('telp') }">
-                  <span class="data__label">No. Telepon</span>
-                  <span class="data__isi">{{ detail.telp || '-' }}</span>
-                </div>
-                <div class="data__baris" :class="{ changed: diubah('jurusan') }">
-                  <span class="data__label">Jurusan</span>
-                  <span class="data__isi">{{ detail.jurusan ? `${detail.jurusan}  ( ${jurusanMap[detail.jurusan] ?? detail.jurusan} )` : '-' }}</span>
-                </div>
-                <div class="data__baris" :class="{ changed: diubah('alamat') }">
-                  <span class="data__label">Alamat</span>
-                  <span class="data__isi">{{ detail.alamat || '-' }}</span>
-                </div>
-                <div class="data__baris" :class="{ changed: diubah('tahun') }">
-                  <span class="data__label">Tahun Lulus</span>
-                  <span class="data__isi">{{ detail.tahun || '-' }}</span>
-                </div>
               </div>
             </section>
 
             <section>
               <h4 class="dm-judul">Riwayat</h4>
-              <ol v-if="detail.riwayat.length" class="history">
+              <ol v-if="detail.riwayat?.length" class="history">
                 <li v-for="(catatan, urutan) in [...detail.riwayat].reverse()" :key="urutan">
                   <div><b>{{ catatan.aksi }}</b> oleh {{ catatan.oleh }}</div>
                   <time>{{ catatan.waktuTeks }}</time>
@@ -443,10 +449,15 @@ onMounted(async () => {
 
               <template v-if="detail.statusVerifikasi === 'menunggu'">
                 <p class="kartu__teks">
-                  <b>{{ cocok.length }} dari {{ detail.dataUtama.length }}</b> data utama sudah dicocokkan.
+                  <b>{{ cocok?.length ?? 0 }} dari {{ dataUtamaList.length }}</b> data utama sudah dicocokkan.
                 </p>
                 <div class="progres">
-                  <span :style="{ width: (cocok.length / detail.dataUtama.length) * 100 + '%' }"></span>
+                  <span :style="{
+                    width: `${dataUtamaList.length
+                        ? ((cocok?.length ?? 0) / dataUtamaList.length) * 100
+                        : 0
+                      }%`
+                  }"></span>
                 </div>
               </template>
               <p v-else-if="detail.statusVerifikasi === 'terverifikasi' && detail.sumberData === 'admin'"
@@ -537,11 +548,11 @@ onMounted(async () => {
       :error-server="errorForm" @simpan="simpanUbah" @batal="tutup" @tutup="tutup" />
 
     <!-- HAPUS -->
-    <div v-if="modal === 'hapus'" class="overlay" @click.self="tutup">
+    <div v-if="modal === 'hapus' && target" class="overlay" @click.self="tutup">
       <div class="modal modal--sm">
         <div class="m-body">
           <h3 class="plain">Hapus Data Alumni?</h3>
-          <p class="confirm">Data <b>{{ target.nama }}</b> beserta dokumennya akan dihapus dan tidak bisa dikembalikan.
+          <p class="confirm">Data <b>{{ target?.nama }}</b> beserta dokumennya akan dihapus dan tidak bisa dikembalikan.
           </p>
         </div>
         <footer class="m-foot m-foot--end">
@@ -1369,7 +1380,7 @@ label.data__baris:hover {
   overflow-wrap: anywhere;
 }
 
-.changes li > span {
+.changes li>span {
   min-width: 100px;
   color: #64748b;
 }
@@ -1601,7 +1612,7 @@ label.data__baris:hover {
   cursor: not-allowed;
 }
 
-.m-body > * {
+.m-body>* {
   flex-shrink: 0;
 }
 

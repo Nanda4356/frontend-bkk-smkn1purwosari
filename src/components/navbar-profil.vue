@@ -1,7 +1,6 @@
 <script setup>
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { daftarNotifikasi, tandaiNotifikasi } from '../views/alumni/notifikasi-alumni'
 import { logout } from '../api/auth.ts'
 
 const router = useRouter()

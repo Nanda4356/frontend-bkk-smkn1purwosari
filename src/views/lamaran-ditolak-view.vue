@@ -3,8 +3,6 @@ import { computed } from 'vue'
 import LamaranSidebar from '../components/lamaran-sidebar.vue'
 
 import { useRoute, useRouter, RouterLink } from 'vue-router'
-import { sesi } from './alumni/sesi-alumni'
-import { ambilLamaranSaya, halamanDetail, susunDetail } from './alumni/lamaran-alumni'
 
 const route = useRoute()
 const router = useRouter()

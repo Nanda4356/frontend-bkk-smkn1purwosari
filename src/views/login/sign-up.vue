@@ -2,7 +2,6 @@
 import { ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import AuthLayout from '../../components/auth-layout.vue'
-import { daftarkanAlumni } from '../alumni/akun-alumni'
 import { useToast } from '../../composables/useToast.js'
 import Api from '../../api'
 
