@@ -1,21 +1,99 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
+import Api from '../../../api/index'
 
-const defaultProfile = {
-  name: 'SMKN 1 Purwosari',
-  email: 'bkk@smkn1purwosari.sch.id',
-  phone: '(0341) 123456',
-  address: 'Jl. Raya Purwosari No. 123, Pasuruan',
-  description:
-    'BKK SMKN 1 Purwosari berkomitmen untuk menjembatani lulusan dengan dunia kerja melalui berbagai program dan informasi lowongan.',
+/* ---------- tipe ---------- */
+type StatusPerusahaan = 'menunggu' | 'disetujui' | 'ditolak'
+
+interface Perusahaan {
+  id: number
+  user_id: number
+  nama: string
+  bidang_usaha?: string | null
+  telp: string
+  alamat?: string | null
+  deskripsi?: string | null
+  logo_path?: string | null
+  logo_url?: string | null
+  status: StatusPerusahaan
+  user?: { id: number; email: string } | null
 }
 
-const profile = ref({ ...defaultProfile })
-const logoPreview = ref('/logo-bkk.png')
+interface ProfilForm {
+  name: string
+  email: string
+  phone: string
+  address: string
+  description: string
+  bidang_usaha: string
+}
+
+const kosong: ProfilForm = {
+  name: '',
+  email: '',
+  phone: '',
+  address: '',
+  description: '',
+  bidang_usaha: '',
+}
+
+/* ---------- state ---------- */
+const profile = ref<ProfilForm>({ ...kosong })
+let profilAsli: ProfilForm = { ...kosong }
+
+const BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '')
+
+// cadangan kalau backend belum mengirim logo_url
+const logoUrl = (path?: string | null) => {
+  if (!path) return ''
+  return /^https?:\/\//.test(path) ? path : `${BASE_URL}/storage/${path}`
+}
+
+const logoPreview = ref('')
+const logoAsli = ref('')
+const logoGagal = ref(false)
+const logoFile = ref<File | null>(null)
 const fileInput = ref<HTMLInputElement | null>(null)
+const dragging = ref(false)
+
 const notification = ref('')
+const loading = ref(false)
 const saving = ref(false)
+
+// status perusahaan & jumlah lowongan aktif
+const lowonganAktif = ref(0)
+const statusPerusahaan = ref<StatusPerusahaan>('menunggu')
+
+const STATUS_LABEL: Record<StatusPerusahaan, string> = {
+  menunggu: 'Menunggu persetujuan',
+  disetujui: 'Profil aktif',
+  ditolak: 'Ditolak',
+}
+
+const labelStatus = computed(() => STATUS_LABEL[statusPerusahaan.value])
+
+/* ---------- inisial logo ---------- */
+const WARNA = ['#1d6fc2', '#7c3aed', '#0f766e', '#c2410c', '#be185d', '#4f46e5']
+
+const inisial = computed(() => {
+  const hasil = profile.value.name
+    .replace(/^(pt|cv|ud|pd|bank)\.?\s+/i, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((k) => k[0])
+    .join('')
+    .toUpperCase()
+
+  return hasil || '?'
+})
+
+const warnaLogo = computed(() => {
+  let h = 0
+  for (const c of profile.value.name) h = (h * 31 + c.charCodeAt(0)) >>> 0
+  return WARNA[h % WARNA.length]
+})
 
 // PASSWORD
 const oldPassword = ref('')
@@ -27,53 +105,164 @@ const showNewPassword = ref(false)
 const showConfirmPassword = ref(false)
 const savingPassword = ref(false)
 
+/* ---------- helper ---------- */
+function petakan(p: Perusahaan): ProfilForm {
+  return {
+    name: p.nama,
+    email: p.user?.email ?? '',
+    phone: p.telp,
+    address: p.alamat ?? '',
+    description: p.deskripsi ?? '',
+    bidang_usaha: p.bidang_usaha ?? '',
+  }
+}
+
+function pesanError(e: any, cadangan: string) {
+  const data = e?.response?.data
+  const detail = data?.errors ? Object.values(data.errors).flat()[0] : data?.message
+  return (detail as string) || cadangan
+}
+
+function lepasBlob() {
+  if (logoPreview.value.startsWith('blob:')) URL.revokeObjectURL(logoPreview.value)
+}
+
+/* ---------- fetch dari API ---------- */
+const fetchProfil = async () => {
+  loading.value = true
+
+  try {
+    const response = await Api.get('/perusahaan/profil')
+    const data: Perusahaan = response.data.data ?? response.data
+
+    profile.value = petakan(data)
+    profilAsli = { ...profile.value }
+    statusPerusahaan.value = data.status
+
+    lepasBlob()
+    logoAsli.value = data.logo_url ?? logoUrl(data.logo_path)
+    logoPreview.value = logoAsli.value
+    logoFile.value = null
+    logoGagal.value = false
+  } catch (e) {
+    console.error('Error fetching profil perusahaan:', e)
+    notification.value = 'Gagal memuat profil. Coba lagi.'
+  } finally {
+    loading.value = false
+  }
+}
+
+const fetchJumlahLowongan = async () => {
+  try {
+    const response = await Api.get('/perusahaan/statistik-lowongan')
+    const data = response.data.data ?? response.data
+    lowonganAktif.value = data.lowongan_dibuka ?? 0
+  } catch (e) {
+    console.error('Error fetching statistik:', e)
+  }
+}
+
+onMounted(() => {
+  fetchProfil()
+  fetchJumlahLowongan()
+})
+
+/* ---------- logo ---------- */
+const logoInfo = computed(() =>
+  logoFile.value
+    ? { nama: logoFile.value.name, ukuran: formatUkuran(logoFile.value.size) }
+    : null,
+)
+
+function formatUkuran(byte: number) {
+  return byte < 1024 * 1024
+    ? `${Math.round(byte / 1024)} KB`
+    : `${(byte / 1024 / 1024).toFixed(1)} MB`
+}
+
 function uploadLogo() {
   fileInput.value?.click()
 }
 
-function handleLogoUpload(event: Event) {
-  const target = event.target as HTMLInputElement
-  const file = target.files?.[0]
-
+// dipakai bersama oleh klik dan drag & drop
+function pilihFile(file: File | undefined, input?: HTMLInputElement) {
   if (!file) return
+
+  if (!['image/png', 'image/jpeg'].includes(file.type)) {
+    notification.value = 'Logo harus berformat PNG atau JPG.'
+    if (input) input.value = ''
+    return
+  }
 
   if (file.size > 2 * 1024 * 1024) {
     notification.value = 'Ukuran logo maksimal 2MB.'
-    target.value = ''
+    if (input) input.value = ''
     return
   }
 
-  if (!file.type.startsWith('image/')) {
-    notification.value = 'File harus berupa gambar.'
-    target.value = ''
-    return
-  }
+  lepasBlob()
 
+  logoFile.value = file
   logoPreview.value = URL.createObjectURL(file)
-  notification.value = 'Logo berhasil dipilih.'
+  logoGagal.value = false
+  notification.value = 'Logo berhasil dipilih. Klik simpan untuk menerapkan.'
 }
 
-function resetProfile() {
-  profile.value = { ...defaultProfile }
-  logoPreview.value = '/logo-bkk.png'
+function handleLogoUpload(event: Event) {
+  const target = event.target as HTMLInputElement
+  pilihFile(target.files?.[0], target)
+}
 
-  if (fileInput.value) {
-    fileInput.value.value = ''
+function handleDrop(event: DragEvent) {
+  dragging.value = false
+  pilihFile(event.dataTransfer?.files?.[0])
+}
+
+function batalPilihLogo() {
+  lepasBlob()
+
+  logoFile.value = null
+  logoPreview.value = logoAsli.value
+  logoGagal.value = false
+
+  if (fileInput.value) fileInput.value.value = ''
+}
+
+async function saveProfile() {
+  if (!profile.value.name.trim() || !profile.value.phone.trim()) {
+    notification.value = 'Nama dan nomor telepon wajib diisi.'
+    return
   }
 
-  notification.value = 'Data profil dikembalikan seperti semula.'
-}
-
-function saveProfile() {
   saving.value = true
+  notification.value = ''
 
-  setTimeout(() => {
-    saving.value = false
+  try {
+    const form = new FormData()
+    form.append('nama', profile.value.name)
+    form.append('telp', profile.value.phone)
+    form.append('alamat', profile.value.address)
+    form.append('deskripsi', profile.value.description)
+    form.append('bidang_usaha', profile.value.bidang_usaha)
+    if (logoFile.value) form.append('logo', logoFile.value)
+
+    // header multipart supaya file logo tidak berubah jadi JSON
+    await Api.post('/perusahaan/profil', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    await fetchProfil()
+
     notification.value = 'Perubahan profil berhasil disimpan!'
-  }, 700)
+  } catch (e) {
+    console.error('Error saving profil:', e)
+    notification.value = pesanError(e, 'Gagal menyimpan profil.')
+  } finally {
+    saving.value = false
+  }
 }
 
-function changePassword() {
+/* ---------- password ---------- */
+async function changePassword() {
   notification.value = ''
 
   if (!oldPassword.value || !newPassword.value || !confirmPassword.value) {
@@ -98,15 +287,24 @@ function changePassword() {
 
   savingPassword.value = true
 
-  setTimeout(() => {
-    savingPassword.value = false
+  try {
+    await Api.put('/ubah-password', {
+      password_lama: oldPassword.value,
+      password_baru: newPassword.value,
+      password_baru_confirmation: confirmPassword.value,
+    })
 
     oldPassword.value = ''
     newPassword.value = ''
     confirmPassword.value = ''
 
-    notification.value = 'Validasi berhasil. Ganti password perlu dihubungkan ke backend.'
-  }, 700)
+    notification.value = 'Password berhasil diubah.'
+  } catch (e) {
+    console.error('Error changing password:', e)
+    notification.value = pesanError(e, 'Gagal mengubah password.')
+  } finally {
+    savingPassword.value = false
+  }
 }
 
 // KEKUATAN PASSWORD BARU
@@ -152,12 +350,18 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
         <div class="identity__cover"></div>
 
         <div class="identity__logo">
-          <img :src="logoPreview" alt="Logo BKK" />
+          <img v-if="logoPreview && !logoGagal" :src="logoPreview" alt="Logo perusahaan" @error="logoGagal = true" />
+          <b v-else class="logo-inisial" :style="{ color: warnaLogo, background: warnaLogo + '1a' }">{{
+            inisial }}</b>
         </div>
 
         <div class="identity__body">
           <h2>{{ profile.name || 'Nama perusahaan' }}</h2>
-          <span class="status status--dot">Profil aktif</span>
+          <span class="status status--dot">{{ labelStatus }}</span>
+
+          <p v-if="profile.bidang_usaha" class="identity__bidang">
+            {{ profile.bidang_usaha }}
+          </p>
 
           <p class="identity__desc">
             {{ profile.description || 'Belum ada deskripsi perusahaan.' }}
@@ -181,7 +385,7 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
           <RouterLink to="/perusahaan/lowongan-kerja" class="jobs">
             <span class="jobs__icon"><i class="bi bi-briefcase"></i></span>
             <span class="jobs__text">
-              <strong>7</strong>
+              <strong>{{ lowonganAktif }}</strong>
               <small>Lowongan Aktif</small>
             </span>
             <i class="bi bi-arrow-up-right jobs__arrow"></i>
@@ -207,27 +411,26 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
                 <label for="company-name">Nama Perusahaan <span>*</span></label>
                 <div class="input">
                   <i class="bi bi-building"></i>
-                  <input
-                    id="company-name"
-                    v-model="profile.name"
-                    type="text"
-                    required
-                    placeholder="Nama perusahaan"
-                  />
+                  <input id="company-name" v-model="profile.name" type="text" required maxlength="50"
+                    placeholder="Nama perusahaan" />
                 </div>
               </div>
 
               <div class="field">
-                <label for="company-email">Email Perusahaan <span>*</span></label>
+                <label for="company-bidang">Bidang Usaha</label>
+                <div class="input">
+                  <i class="bi bi-diagram-3"></i>
+                  <input id="company-bidang" v-model="profile.bidang_usaha" type="text" maxlength="100"
+                    placeholder="Contoh: Manufaktur, Teknologi" />
+                </div>
+              </div>
+
+              <div class="field">
+                <label for="company-email">Email Perusahaan</label>
                 <div class="input">
                   <i class="bi bi-envelope"></i>
-                  <input
-                    id="company-email"
-                    v-model="profile.email"
-                    type="email"
-                    required
-                    placeholder="Email perusahaan"
-                  />
+                  <input id="company-email" v-model="profile.email" type="email" readonly
+                    title="Email adalah email akun dan tidak bisa diubah di sini" placeholder="Email perusahaan" />
                 </div>
               </div>
 
@@ -235,27 +438,17 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
                 <label for="company-phone">Nomor Telepon <span>*</span></label>
                 <div class="input">
                   <i class="bi bi-telephone"></i>
-                  <input
-                    id="company-phone"
-                    v-model="profile.phone"
-                    type="tel"
-                    required
-                    placeholder="Nomor telepon"
-                  />
+                  <input id="company-phone" v-model="profile.phone" type="tel" required maxlength="20"
+                    placeholder="Nomor telepon" />
                 </div>
               </div>
 
-              <div class="field">
-                <label for="company-address">Alamat Lengkap <span>*</span></label>
+              <div class="field full">
+                <label for="company-address">Alamat Lengkap</label>
                 <div class="input">
                   <i class="bi bi-geo-alt"></i>
-                  <input
-                    id="company-address"
-                    v-model="profile.address"
-                    type="text"
-                    required
-                    placeholder="Alamat lengkap"
-                  />
+                  <input id="company-address" v-model="profile.address" type="text" maxlength="100"
+                    placeholder="Alamat lengkap" />
                 </div>
               </div>
 
@@ -264,25 +457,39 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
                 <label>Logo Perusahaan</label>
 
                 <div class="upload">
-                  <div class="upload__preview">
-                    <img :src="logoPreview" alt="Preview logo" />
+                  <div class="upload__preview" title="Klik untuk ganti logo" @click="uploadLogo">
+                    <img v-if="logoPreview && !logoGagal" :src="logoPreview" alt="Preview logo"
+                      @error="logoGagal = true" />
+                    <b v-else class="logo-inisial" :style="{ color: warnaLogo, background: warnaLogo + '1a' }">{{
+                      inisial }}</b>
+
+                    <span class="upload__ganti"><i class="bi bi-camera"></i> Ganti</span>
                   </div>
 
-                  <button type="button" class="upload__box" @click="uploadLogo">
-                    <span class="upload__icon"><i class="bi bi-cloud-arrow-up"></i></span>
-                    <span class="upload__text">
-                      <strong>Upload Logo Baru</strong>
-                      <small>PNG, JPG (Max 2MB)</small>
-                    </span>
-                  </button>
+                  <div class="upload__side">
+                    <button type="button" class="upload__box" :class="{ 'is-drag': dragging }" @click="uploadLogo"
+                      @dragover.prevent="dragging = true" @dragleave.prevent="dragging = false"
+                      @drop.prevent="handleDrop">
+                      <span class="upload__icon"><i class="bi bi-cloud-arrow-up"></i></span>
+                      <span class="upload__text">
+                        <strong>{{ dragging ? 'Lepas file di sini' : 'Klik atau seret logo ke sini' }}</strong>
+                        <small>PNG, JPG (Max 2MB)</small>
+                      </span>
+                    </button>
 
-                  <input
-                    ref="fileInput"
-                    type="file"
-                    accept="image/png,image/jpeg"
-                    class="hidden-input"
-                    @change="handleLogoUpload"
-                  />
+                    <div v-if="logoInfo" class="upload__file">
+                      <i class="bi bi-file-earmark-image"></i>
+                      <span class="upload__nama">{{ logoInfo.nama }}</span>
+                      <small>{{ logoInfo.ukuran }}</small>
+                      <em>Belum disimpan</em>
+                      <button type="button" class="upload__batal" aria-label="Batalkan pilihan" @click="batalPilihLogo">
+                        <i class="bi bi-x-lg"></i>
+                      </button>
+                    </div>
+                  </div>
+
+                  <input ref="fileInput" type="file" accept="image/png,image/jpeg" class="hidden-input"
+                    @change="handleLogoUpload" />
                 </div>
               </div>
 
@@ -290,24 +497,15 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
               <div class="field full">
                 <label for="company-description">Deskripsi Perusahaan</label>
                 <div class="textarea">
-                  <textarea
-                    id="company-description"
-                    v-model="profile.description"
-                    maxlength="500"
-                    rows="4"
-                    placeholder="Tuliskan deskripsi perusahaan..."
-                  ></textarea>
+                  <textarea id="company-description" v-model="profile.description" maxlength="500" rows="4"
+                    placeholder="Tuliskan deskripsi perusahaan..."></textarea>
                   <span class="textarea__count">{{ profile.description.length }}/500</span>
                 </div>
               </div>
             </div>
 
             <div class="actions">
-              <button type="button" class="btn btn--ghost" @click="resetProfile">
-                <i class="bi bi-arrow-counterclockwise"></i> Reset
-              </button>
-
-              <button type="submit" class="btn btn--primary" :disabled="saving">
+              <button type="submit" class="btn btn--primary" :disabled="loading || saving">
                 <i class="bi bi-check-lg"></i>
                 {{ saving ? 'Menyimpan...' : 'Simpan Perubahan' }}
               </button>
@@ -331,19 +529,11 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
                 <label for="old-password">Password Lama</label>
                 <div class="input">
                   <i class="bi bi-lock"></i>
-                  <input
-                    id="old-password"
-                    v-model="oldPassword"
-                    :type="showOldPassword ? 'text' : 'password'"
-                    placeholder="Masukkan password lama"
-                    autocomplete="current-password"
-                  />
-                  <button
-                    type="button"
-                    class="eye"
+                  <input id="old-password" v-model="oldPassword" :type="showOldPassword ? 'text' : 'password'"
+                    placeholder="Masukkan password lama" autocomplete="current-password" />
+                  <button type="button" class="eye"
                     :aria-label="showOldPassword ? 'Sembunyikan password' : 'Lihat password'"
-                    @click="showOldPassword = !showOldPassword"
-                  >
+                    @click="showOldPassword = !showOldPassword">
                     <i class="bi" :class="showOldPassword ? 'bi-eye-slash' : 'bi-eye'"></i>
                   </button>
                 </div>
@@ -353,30 +543,18 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
                 <label for="new-password">Password Baru</label>
                 <div class="input">
                   <i class="bi bi-key"></i>
-                  <input
-                    id="new-password"
-                    v-model="newPassword"
-                    :type="showNewPassword ? 'text' : 'password'"
-                    placeholder="Masukkan password baru"
-                    autocomplete="new-password"
-                  />
-                  <button
-                    type="button"
-                    class="eye"
+                  <input id="new-password" v-model="newPassword" :type="showNewPassword ? 'text' : 'password'"
+                    placeholder="Masukkan password baru" autocomplete="new-password" />
+                  <button type="button" class="eye"
                     :aria-label="showNewPassword ? 'Sembunyikan password' : 'Lihat password'"
-                    @click="showNewPassword = !showNewPassword"
-                  >
+                    @click="showNewPassword = !showNewPassword">
                     <i class="bi" :class="showNewPassword ? 'bi-eye-slash' : 'bi-eye'"></i>
                   </button>
                 </div>
 
                 <div v-if="newPassword" class="strength">
                   <div class="strength__bar">
-                    <span
-                      v-for="n in 4"
-                      :key="n"
-                      :class="[n <= strength ? 'on' : '', 'level-' + strength]"
-                    ></span>
+                    <span v-for="n in 4" :key="n" :class="[n <= strength ? 'on' : '', 'level-' + strength]"></span>
                   </div>
                   <small>{{ strengthLabel }}</small>
                 </div>
@@ -387,19 +565,12 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
                 <label for="confirm-password">Konfirmasi Password Baru</label>
                 <div class="input">
                   <i class="bi bi-key"></i>
-                  <input
-                    id="confirm-password"
-                    v-model="confirmPassword"
-                    :type="showConfirmPassword ? 'text' : 'password'"
-                    placeholder="Ulangi password baru"
-                    autocomplete="new-password"
-                  />
-                  <button
-                    type="button"
-                    class="eye"
+                  <input id="confirm-password" v-model="confirmPassword"
+                    :type="showConfirmPassword ? 'text' : 'password'" placeholder="Ulangi password baru"
+                    autocomplete="new-password" />
+                  <button type="button" class="eye"
                     :aria-label="showConfirmPassword ? 'Sembunyikan password' : 'Lihat password'"
-                    @click="showConfirmPassword = !showConfirmPassword"
-                  >
+                    @click="showConfirmPassword = !showConfirmPassword">
                     <i class="bi" :class="showConfirmPassword ? 'bi-eye-slash' : 'bi-eye'"></i>
                   </button>
                 </div>
@@ -558,6 +729,22 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
   object-fit: contain;
 }
 
+/* inisial perusahaan (saat belum ada logo) */
+.logo-inisial {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  border-radius: 12px;
+}
+
+.upload__preview .logo-inisial {
+  font-size: 28px;
+}
+
 .identity__body {
   padding: 14px 18px 18px;
   text-align: center;
@@ -569,6 +756,12 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
   font-weight: 700;
   line-height: 1.3;
   color: #0b1f4d;
+}
+
+.identity__bidang {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: #64748b;
 }
 
 .status {
@@ -723,7 +916,7 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
   border-radius: 3px;
 }
 
-.kartu-judul > div {
+.kartu-judul>div {
   flex: 0 1 auto;
   min-width: 0;
   text-align: left;
@@ -789,7 +982,7 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
   box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.08);
 }
 
-.input > i {
+.input>i {
   flex-shrink: 0;
   font-size: 13px;
   color: #94a3b8;
@@ -810,6 +1003,11 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
 
 .input input::placeholder {
   color: #a3afbf;
+}
+
+.input input[readonly] {
+  color: #64748b;
+  cursor: not-allowed;
 }
 
 .eye {
@@ -885,47 +1083,87 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
 .upload {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
 }
 
 .upload__preview {
-  display: grid;
+  position: relative;
+  display: flex;
   flex-shrink: 0;
-  place-items: center;
-  width: 112px;
-  height: 84px;
-  padding: 10px;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 96px;
+  padding: 8px;
+  overflow: hidden;
+  cursor: pointer;
   box-sizing: border-box;
   background: #f8fafd;
   border: 1px solid #e5eaf3;
-  border-radius: 12px;
+  border-radius: 16px;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.08);
 }
 
 .upload__preview img {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  border-radius: 8px;
+}
+
+.upload__ganti {
+  position: absolute;
+  inset: auto 0 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 6px 0;
+  font-size: 10px;
+  font-weight: 600;
+  color: #fff;
+  background: rgba(15, 23, 42, 0.62);
+  opacity: 0;
+  transform: translateY(100%);
+  transition: 0.2s;
+}
+
+.upload__preview:hover .upload__ganti {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.upload__side {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: 360px;
 }
 
 .upload__box {
   display: flex;
-  flex: 1;
   align-items: center;
   gap: 12px;
-  max-width: 340px;
-  height: 84px;
-  padding: 0 18px;
+  height: 64px;
+  padding: 0 16px;
   text-align: left;
   cursor: pointer;
   background: #fbfdff;
-  border: 1px dashed #c8d8f0;
+  border: 1.5px dashed #c8d8f0;
   border-radius: 12px;
   transition: 0.2s;
 }
 
-.upload__box:hover {
+.upload__box:hover,
+.upload__box.is-drag {
   background: #f3f8ff;
   border-color: #2563eb;
+}
+
+.upload__box.is-drag {
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.08);
 }
 
 .upload__icon {
@@ -954,6 +1192,70 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
 .upload__text small {
   font-size: 10px;
   color: #94a3b8;
+}
+
+/* info file yang baru dipilih */
+
+.upload__file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 10px;
+  font-size: 10.5px;
+  color: #334155;
+  background: #f1f6ff;
+  border: 1px solid #dbe8ff;
+  border-radius: 9px;
+}
+
+.upload__file>i {
+  flex-shrink: 0;
+  font-size: 14px;
+  color: #2563eb;
+}
+
+.upload__nama {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.upload__file small {
+  flex-shrink: 0;
+  color: #64748b;
+}
+
+.upload__file em {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 600;
+  color: #b45309;
+  background: #fef3c7;
+  border-radius: 999px;
+}
+
+.upload__batal {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  font-size: 10px;
+  color: #94a3b8;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+
+.upload__batal:hover {
+  color: #ef4444;
+  background: #fee2e2;
 }
 
 .hidden-input {
@@ -1129,7 +1431,7 @@ const strengthLabel = computed(() => ['', 'Lemah', 'Cukup', 'Baik', 'Kuat'][stre
     flex-wrap: wrap;
   }
 
-  .upload__box {
+  .upload__side {
     min-width: 180px;
   }
 

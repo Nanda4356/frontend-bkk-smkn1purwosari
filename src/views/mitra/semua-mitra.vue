@@ -1,56 +1,139 @@
-<script setup>
+<script setup lang="ts">
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
+import Api from '../../api/index'
 
-/* ---------- data perusahaan mitra ---------- */
+/* ---------- tipe data ---------- */
+type StatusPerusahaan = 'menunggu' | 'disetujui' | 'ditolak'
+type LogoShape = 'circle' | 'square'
+
+interface Perusahaan {
+  id: number
+  user_id: number
+  nama: string // max 50 di migration
+  bidang_usaha?: string | null // max 100 di migration
+  telp: string
+  alamat?: string | null // max 100 di migration
+  deskripsi?: string | null
+  logo_path?: string | null
+  logo_url?: string | null // jika backend mengirim URL siap pakai
+  status: StatusPerusahaan
+  created_at?: string
+  updated_at?: string
+}
+
+// Bentuk data yang dipakai kartu dan filter di halaman ini
+interface Mitra {
+  id: number
+  nama: string
+  bidang: string
+  kategori: string
+  logo: string // URL penuh atau path di storage; kosong = pakai inisial
+}
+
+/* ---------- konfigurasi & data perusahaan mitra ---------- */
 const PER_HALAMAN = 9
 
-// Data contoh. Nanti ganti dengan data dari API (GET /api/mitra).
-// logo: nama berkas di src/assets/images/. Jika kosong atau tidak ditemukan, kartu memakai inisial perusahaan.
-const mitra = [
-  { id: 1, nama: 'PT Mayora Indah tbk', bidang: 'Pengolahan Makanan & Minuman', kategori: 'Makanan & Minuman', logo: 'mayora.png' },
-  { id: 2, nama: 'PT Madusari Mas', bidang: 'Facility Management', kategori: 'Jasa', logo: 'madusari.png' },
-  { id: 3, nama: 'PT Guntner Ionesia', bidang: 'manufaktur mesin pendingin industri', kategori: 'Manufaktur', logo: 'guntner.png' },
-  { id: 4, nama: 'PT Astra International tbk', bidang: 'Industri Otomotif', kategori: 'Otomotif', logo: 'astra.png' },
-  { id: 5, nama: 'PT Maju Teknologi', bidang: 'Perawatan Mesin Produksi', kategori: 'Manufaktur', logo: '' },
-  { id: 6, nama: 'Auto Prima', bidang: 'Servis & Perawatan Kendaraan', kategori: 'Otomotif', logo: '' },
-  { id: 7, nama: 'PT Industri Nusantara', bidang: 'Produksi Komponen Elektronik', kategori: 'Manufaktur', logo: '' },
-  { id: 8, nama: 'PT Sejahtera', bidang: 'Jasa Administrasi Perusahaan', kategori: 'Jasa', logo: '' },
-  { id: 9, nama: 'PT Kreatif Indonesia', bidang: 'Agensi Konten & Promosi', kategori: 'Teknologi & Kreatif', logo: '' },
-  { id: 10, nama: 'Digital Media Studio', bidang: 'Produksi Konten Digital', kategori: 'Teknologi & Kreatif', logo: '' },
-  { id: 11, nama: 'Tech Solution', bidang: 'Pengembangan Aplikasi', kategori: 'Teknologi & Kreatif', logo: '' },
-  { id: 12, nama: 'Creative House', bidang: 'Desain Grafis & Branding', kategori: 'Teknologi & Kreatif', logo: '' },
-]
+// Ganti ke 'circle' untuk lingkaran semua, atau 'square' untuk kotak semua
+const LOGO_SHAPE: LogoShape = 'circle'
+
+// Ganti ke '/mitra' jika sudah ada endpoint publik khusus mitra
+const ENDPOINT_MITRA = '/mitra'
+
+const perusahaans = ref<Perusahaan[]>([])
+const isLoading = ref(false)
+const error = ref('')
+
+async function fetchDataPerusahaan() {
+  isLoading.value = true
+  error.value = ''
+
+  try {
+    const response = await Api.get(ENDPOINT_MITRA)
+    const body = response.data
+
+    const data: Perusahaan[] = Array.isArray(body)
+      ? body
+      : Array.isArray(body.data)
+        ? body.data
+        : Array.isArray(body.data?.data)
+          ? body.data.data
+          : []
+
+    perusahaans.value = data
+  } catch (err: any) {
+    console.error('Gagal mengambil data perusahaan:', err)
+
+    error.value =
+      err.response?.status === 401
+        ? 'Silakan login untuk melihat perusahaan mitra.'
+        : (err.response?.data?.message ?? 'Gagal memuat perusahaan mitra.')
+
+    perusahaans.value = []
+  } finally {
+    isLoading.value = false
+  }
+}
+
+// Hanya perusahaan yang sudah disetujui.
+// Kategori filter diambil dari bidang usaha karena tabel belum punya kolom kategori.
+const mitra = computed<Mitra[]>(() =>
+  perusahaans.value
+    .filter((p) => p.status === 'disetujui')
+    .map((p) => {
+      const bidang = p.bidang_usaha?.trim() ?? ''
+
+      return {
+        id: p.id,
+        nama: p.nama,
+        bidang: bidang || '-',
+        kategori: bidang || 'Lainnya',
+        logo: p.logo_url || p.logo_path || '',
+      }
+    })
+)
 
 /* ---------- logo ---------- */
-const logoUrl = (nama) => new URL(`../../assets/images/${nama}`, import.meta.url).href
-const logoGagal = reactive({})
+// Alamat backend (tanpa /api) untuk membentuk URL file di storage Laravel
+const STORAGE_BASE =
+  (Api.defaults?.baseURL as string | undefined)?.replace(/\/api\/?$/, '') ||
+  'http://localhost:8000'
+
+function logoUrl(logo: string): string {
+  if (/^https?:\/\//i.test(logo)) return logo
+
+  return `${STORAGE_BASE}/storage/${logo.replace(/^\/+/, '')}`
+}
+
+const logoGagal = reactive<Record<number, boolean>>({})
 
 // "PT Madusari Mas" -> "MM"
-function inisial(nama) {
-  return nama
+function inisial(nama: string): string {
+  const words = nama
     .replace(/^(pt|cv|ud|pd)\.?\s+/i, '')
+    .trim()
     .split(/\s+/)
     .filter(Boolean)
-    .slice(0, 2)
-    .map((k) => k[0])
-    .join('')
-    .toUpperCase()
+
+  if (words.length >= 2) {
+    return (words[0][0] + words[1][0]).toUpperCase()
+  }
+  return (words[0]?.[0] || nama.trim().charAt(0) || '?').toUpperCase()
 }
 
 /* ---------- filter ---------- */
 const cari = ref('')
-const kategoriPilih = ref([])
-const urutan = ref('az')
+const kategoriPilih = ref<string[]>([])
+const urutan = ref<'az' | 'za'>('az')
 const halaman = ref(1)
 const filterBuka = ref(false)
-const daftarEl = ref(null)
+const daftarEl = ref<HTMLElement | null>(null)
 
 // Pilihan filter mengikuti data yang ada, lengkap dengan jumlahnya.
 const opsiKategori = computed(() => {
-  const peta = new Map()
+  const peta = new Map<string, number>()
 
-  for (const m of mitra) {
+  for (const m of mitra.value) {
     peta.set(m.kategori, (peta.get(m.kategori) || 0) + 1)
   }
 
@@ -61,7 +144,7 @@ const opsiKategori = computed(() => {
 
 const populer = computed(() => opsiKategori.value.slice(0, 4))
 
-function togel(daftar, nilai) {
+function togel(daftar: string[], nilai: string) {
   const i = daftar.indexOf(nilai)
 
   if (i >= 0) {
@@ -81,11 +164,11 @@ function reset() {
   urutan.value = 'az'
 }
 
-function hapusChip(nama) {
+function hapusChip(nama: string) {
   togel(kategoriPilih.value, nama)
 }
 
-function pilihPopuler(nama) {
+function pilihPopuler(nama: string) {
   togel(kategoriPilih.value, nama)
   keDaftar()
 }
@@ -93,7 +176,7 @@ function pilihPopuler(nama) {
 const hasil = computed(() => {
   const k = cari.value.trim().toLowerCase()
 
-  const saring = mitra.filter((m) => {
+  const saring = mitra.value.filter((m) => {
     if (
       kategoriPilih.value.length &&
       !kategoriPilih.value.includes(m.kategori)
@@ -141,7 +224,7 @@ function keDaftar() {
   })
 }
 
-function pindah(n) {
+function pindah(n: number) {
   if (n < 1 || n > totalHalaman.value) return
 
   halaman.value = n
@@ -150,6 +233,7 @@ function pindah(n) {
 
 onMounted(() => {
   window.scrollTo(0, 0)
+  fetchDataPerusahaan()
 })
 </script>
 
@@ -238,7 +322,7 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- ilustrasi sederhana: gedung perusahaan dan jabat tangan -->
+        <!-- ilustrasi sederhana: gedung perusahaan -->
         <svg
           class="hero__gambar"
           viewBox="0 0 320 240"
@@ -520,9 +604,34 @@ onMounted(() => {
           </li>
         </ul>
 
+        <!-- memuat data -->
+        <div
+          v-if="isLoading"
+          class="kosong"
+        >
+          <strong>Memuat perusahaan mitra...</strong>
+        </div>
+
+        <!-- gagal memuat -->
+        <div
+          v-else-if="error"
+          class="kosong"
+        >
+          <strong>Data belum bisa ditampilkan</strong>
+
+          <p>{{ error }}</p>
+
+          <button
+            type="button"
+            @click="fetchDataPerusahaan"
+          >
+            Coba Lagi
+          </button>
+        </div>
+
         <!-- kartu mitra -->
         <div
-          v-if="terlihat.length"
+          v-else-if="terlihat.length"
           class="grid"
         >
           <article
@@ -530,7 +639,10 @@ onMounted(() => {
             :key="m.id"
             class="card"
           >
-            <div class="card__logo">
+            <div
+              class="card__logo"
+              :class="`card__logo--${LOGO_SHAPE}`"
+            >
               <img
                 v-if="m.logo && !logoGagal[m.id]"
                 :src="logoUrl(m.logo)"
@@ -542,19 +654,33 @@ onMounted(() => {
               <span
                 v-else
                 class="card__inisial"
+                aria-hidden="true"
               >
                 {{ inisial(m.nama) }}
               </span>
             </div>
 
-            <h3>{{ m.nama }}</h3>
+            <h3 :title="m.nama">{{ m.nama }}</h3>
 
             <hr />
 
-            <p>{{ m.bidang }}</p>
+            <p class="card__bidang" :title="m.bidang">{{ m.bidang }}</p>
           </article>
         </div>
 
+        <!-- belum ada mitra sama sekali -->
+        <div
+          v-else-if="!mitra.length"
+          class="kosong"
+        >
+          <strong>Belum ada perusahaan mitra</strong>
+
+          <p>
+            Perusahaan yang sudah disetujui akan tampil di sini.
+          </p>
+        </div>
+
+        <!-- tidak ada yang cocok dengan pencarian atau filter -->
         <div
           v-else
           class="kosong"
@@ -909,9 +1035,12 @@ onMounted(() => {
 
 .opsi span {
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .opsi small {
+  flex-shrink: 0;
   padding: 1px 8px;
   font-size: 10px;
   color: #64748b;
@@ -930,6 +1059,7 @@ onMounted(() => {
 }
 
 .bantuan strong {
+  display: block;
   font-size: 14px;
   font-weight: 600;
   color: #fff;
@@ -1028,9 +1158,11 @@ onMounted(() => {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 20px;
+  align-items: stretch;
 }
 
 .card {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1039,6 +1171,7 @@ onMounted(() => {
   background: #fff;
   border: 1px solid #1e7fd8;
   border-radius: 12px;
+  overflow: hidden;
   transition: transform 0.2s, box-shadow 0.2s;
 }
 
@@ -1048,37 +1181,64 @@ onMounted(() => {
 }
 
 .card__logo {
-  display: grid;
-  place-items: center;
-  width: 100%;
-  height: 110px;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 92px;
+  height: 92px;
   margin-bottom: 16px;
+  overflow: hidden;
+  background: #f8fafc;
+  border: 0;
+  flex-shrink: 0;
+}
+
+.card__logo--circle {
+  border-radius: 50%;
+}
+
+.card__logo--square {
+  border-radius: 14px;
 }
 
 .card__logo img {
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: contain;
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border: 0;
+  border-radius: inherit;
 }
 
 .card__inisial {
   display: grid;
   place-items: center;
-  width: 80px;
-  height: 80px;
-  font-size: 24px;
+  width: 100%;
+  height: 100%;
+  font-size: 22px;
   font-weight: 700;
   color: #1e7fd8;
   background: #eaf3fd;
-  border-radius: 50%;
+  border: 0;
+  border-radius: inherit;
 }
 
 .card h3 {
+  position: relative;
+  z-index: 2;
+  width: 100%;
   margin: 0;
   font-size: 14.5px;
   font-weight: 600;
   line-height: 1.4;
   color: #0f1b33;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 .card hr {
@@ -1086,13 +1246,22 @@ onMounted(() => {
   margin: 15px 0 13px;
   border: 0;
   border-top: 1px solid #cfe0f2;
+  flex-shrink: 0;
 }
 
-.card p {
-  margin: 0;
+.card__bidang {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  margin: auto 0 0;
   font-size: 12px;
   line-height: 1.5;
   color: #3b4660;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- kosong & nomor halaman ---------- */
@@ -1105,6 +1274,7 @@ onMounted(() => {
 }
 
 .kosong strong {
+  display: block;
   font-size: 15px;
   color: #0b2a6b;
 }
@@ -1175,6 +1345,7 @@ onMounted(() => {
 @media (max-width: 1024px) {
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
   }
 }
 
@@ -1186,6 +1357,7 @@ onMounted(() => {
   .isi {
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
+    padding: 22px 16px 60px;
   }
 
   .filter-tombol {
@@ -1225,10 +1397,15 @@ onMounted(() => {
 @media (max-width: 600px) {
   .grid {
     grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
   }
 
   .hero__isi {
     padding: 16px 16px 28px;
+  }
+
+  .kembali {
+    margin-bottom: 18px;
   }
 
   .cari {
@@ -1241,6 +1418,21 @@ onMounted(() => {
 
   .angka {
     gap: 24px;
+    margin-top: 20px;
+  }
+
+  .card {
+    padding: 22px 16px 18px;
+  }
+
+  .card__logo {
+    width: 82px;
+    height: 82px;
+    margin-bottom: 14px;
+  }
+
+  .card__inisial {
+    font-size: 20px;
   }
 }
 </style>

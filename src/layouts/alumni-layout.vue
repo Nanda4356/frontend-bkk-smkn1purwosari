@@ -7,17 +7,11 @@ import Navbar from '../components/navbar.vue'
 const route = useRoute()
 
 const tampilkanNavbar = computed(() => {
-  return !route.matched.some(
-    record => record.components?.default?.name === 'ProfileLayout'
-  )
+  return route.name === 'beranda-login'
 })
 
 const tampilkanFooter = computed(() => {
-  return route.name === 'home'
-})
-
-defineOptions({
-  name: 'ProfileLayout'
+  return route.name === 'beranda-login'
 })
 </script>
 
@@ -34,7 +28,7 @@ defineOptions({
         <strong>BKK SMKN 1 PURWOSARI</strong>
 
         <p>
-          Bursa Kerja Khusus SMKN 1 Purwosari.
+          Bursa Kerja Khusus BKK SMKN 1 Purwosari.
           Menghubungkan alumni dengan peluang kerja.
         </p>
 

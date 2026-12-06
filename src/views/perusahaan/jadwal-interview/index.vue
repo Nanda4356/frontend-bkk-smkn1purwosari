@@ -1,87 +1,123 @@
 <script setup lang="ts">
-
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import CreateJadwal from './create.vue'
+import Api from '../../../api/index.ts' // sesuaikan path instance Axios
 
-type Stage = 'Surat Lamaran' | 'Tes Online' | 'Interview' | 'Pengumuman'
+// ===== TIPE =====
+type TipeLowongan = 'penuh_waktu' | 'paruh_waktu' | 'magang' | 'kontrak'
+type StatusLowongan = 'draft' | 'dibuka' | 'ditutup'
 
-interface Recruitment {
+interface Lowongan {
+  id?: number
+  perusahaan_id?: number | null
+  perusahaan?: { id?: number; nama?: string } | null
+  judul: string
+  deskripsi: string
+  persyaratan?: string | null
+  lokasi?: string | null
+  tipe: TipeLowongan
+  gaji_min?: number | null
+  gaji_maks?: number | null
+  kuota?: number | null
+  tgl_buka?: string | null // kolom baru (opsional); fallback ke created_at
+  batas_lamaran: string
+  status: StatusLowongan
+  created_at?: string
+  updated_at?: string
+}
+
+interface TimelineItem {
   id: number
   name: string
   position: string
-  stage: Stage
-  start: number
-  end: number
+  status: StatusLowongan
+  statusLabel: string
+  startDate: Date
+  endDate: Date
   color: string
-  avatar: string
 }
 
-const recruitments = ref<Recruitment[]>([
-  {
-    id: 1,
-    name: 'Agmal Maulana',
-    position: 'Web Developer',
-    stage: 'Surat Lamaran',
-    start: 1,
-    end: 7,
-    color: 'blue',
-    avatar: 'https://i.pravatar.cc/100?img=12'
-  },
-  {
-    id: 2,
-    name: 'Rani Setiawati',
-    position: 'UI/UX Designer',
-    stage: 'Tes Online',
-    start: 8,
-    end: 14,
-    color: 'green',
-    avatar: 'https://i.pravatar.cc/100?img=47'
-  },
-  {
-    id: 3,
-    name: 'Budi Santoso',
-    position: 'Data Analyst',
-    stage: 'Interview',
-    start: 15,
-    end: 18,
-    color: 'purple',
-    avatar: 'https://i.pravatar.cc/100?img=13'
-  },
-  {
-    id: 4,
-    name: 'Siti Nurhaliza',
-    position: 'Software Engineer',
-    stage: 'Pengumuman',
-    start: 20,
-    end: 22,
-    color: 'orange',
-    avatar: 'https://i.pravatar.cc/100?img=44'
-  },
-  {
-    id: 5,
-    name: 'Dimas Pratama',
-    position: 'Frontend Developer',
-    stage: 'Interview',
-    start: 23,
-    end: 27,
-    color: 'purple',
-    avatar: 'https://i.pravatar.cc/100?img=15'
-  },
-  {
-    id: 6,
-    name: 'Nadia Putri',
-    position: 'Graphic Designer',
-    stage: 'Tes Online',
-    start: 25,
-    end: 29,
-    color: 'green',
-    avatar: 'https://i.pravatar.cc/100?img=49'
-  }
-])
+// ===== FETCHING =====
+const lowongans = ref<Lowongan[]>([])
+const isLoading = ref(false)
 
-// KALENDER
-const currentMonth = ref(new Date(2026, 9, 1))
-const selectedDate = ref(new Date(2026, 9, 10))
+const fetchDataLowongan = async (perusahaanId?: number | null) => {
+  isLoading.value = true
+  try {
+    const params = perusahaanId ? { perusahaan_id: perusahaanId } : undefined
+    const response = await Api.get('/perusahaan/lowongan', { params })
+    lowongans.value = response.data.data || response.data
+  } catch (error) {
+    console.error('Error fetching lowongan:', error)
+  } finally {
+    isLoading.value = false
+  }
+}
+
+const updateJadwalLowongan = async (
+  id: number,
+  payload: Record<string, unknown>
+) => {
+  await Api.patch(`/perusahaan/lowongan/${id}`, payload)
+  await fetchDataLowongan()
+}
+
+onMounted(fetchDataLowongan)
+
+// ===== HELPER TANGGAL =====
+const DAY_MS = 86400000
+
+function startOfDay(d: Date) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate())
+}
+
+function parseDate(value?: string | null): Date | null {
+  if (!value) return null
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  const d = dateOnly
+    ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+    : new Date(value)
+  return isNaN(d.getTime()) ? null : startOfDay(d)
+}
+
+function diffDays(a: Date, b: Date) {
+  return Math.round((a.getTime() - b.getTime()) / DAY_MS)
+}
+
+function shortDate(d: Date) {
+  return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
+}
+
+// ===== MAPPING LOWONGAN -> TIMELINE =====
+const statusMeta: Record<StatusLowongan, { label: string; color: string }> = {
+  draft: { label: 'Draft', color: 'blue' },
+  dibuka: { label: 'Dibuka', color: 'green' },
+  ditutup: { label: 'Ditutup', color: 'orange' }
+}
+
+const items = computed<TimelineItem[]>(() =>
+  lowongans.value.map(l => {
+    const start = parseDate(l.tgl_buka) ?? parseDate(l.created_at) ?? startOfDay(new Date())
+    let end = parseDate(l.batas_lamaran) ?? start
+    if (end < start) end = start
+
+    return {
+      id: l.id!,
+      name: l.judul,
+      position: l.lokasi || l.perusahaan?.nama || '-',
+      status: l.status,
+      statusLabel: statusMeta[l.status]?.label ?? l.status,
+      startDate: start,
+      endDate: end,
+      color: statusMeta[l.status]?.color ?? 'blue'
+    }
+  })
+)
+
+// ===== KALENDER =====
+const today = startOfDay(new Date())
+const currentMonth = ref(new Date(today.getFullYear(), today.getMonth(), 1))
+const selectedDate = ref(new Date(today))
 const calendarMode = ref<'Month' | 'Week' | 'Day'>('Month')
 
 const monthName = computed(() =>
@@ -108,11 +144,10 @@ const monthDays = computed(() =>
     )
 
     return {
+      date,
       number: i + 1,
       label: date.toLocaleDateString('id-ID', { weekday: 'short' }),
-      isToday: i + 1 === 10 &&
-        currentMonth.value.getMonth() === 9 &&
-        currentMonth.value.getFullYear() === 2026
+      isToday: date.getTime() === today.getTime()
     }
   })
 )
@@ -123,13 +158,13 @@ const weekDays = computed(() => {
   start.setDate(start.getDate() - (day === 0 ? 6 : day - 1))
 
   return Array.from({ length: 7 }, (_, i) => {
-    const date = new Date(start)
-    date.setDate(start.getDate() + i)
+    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i)
 
     return {
+      date,
       number: date.getDate(),
       label: date.toLocaleDateString('id-ID', { weekday: 'short' }),
-      isToday: date.toDateString() === selectedDate.value.toDateString()
+      isToday: date.getTime() === today.getTime()
     }
   })
 })
@@ -137,7 +172,8 @@ const weekDays = computed(() => {
 const dayHours = computed(() =>
   Array.from({ length: 24 }, (_, i) => ({
     number: i,
-    label: `${String(i).padStart(2, '0')}:00`
+    label: `${String(i).padStart(2, '0')}:00`,
+    isToday: false
   }))
 )
 
@@ -147,10 +183,15 @@ const timelineDays = computed(() => {
   return monthDays.value
 })
 
-const gridColumns = computed(() => {
-  if (calendarMode.value === 'Day') return 24
-  return timelineDays.value.length
-})
+const columnDates = computed<Date[]>(() =>
+  calendarMode.value === 'Week'
+    ? weekDays.value.map(d => d.date)
+    : monthDays.value.map(d => d.date)
+)
+
+const gridColumns = computed(() =>
+  calendarMode.value === 'Day' ? 24 : timelineDays.value.length
+)
 
 const timelineGridStyle = computed(() => ({
   gridTemplateColumns: `repeat(${gridColumns.value}, minmax(${
@@ -159,25 +200,12 @@ const timelineGridStyle = computed(() => ({
 }))
 
 function changeMonth(direction: number) {
-  if (calendarMode.value === 'Day') {
+  if (calendarMode.value === 'Day' || calendarMode.value === 'Week') {
+    const step = calendarMode.value === 'Week' ? direction * 7 : direction
     selectedDate.value = new Date(
       selectedDate.value.getFullYear(),
       selectedDate.value.getMonth(),
-      selectedDate.value.getDate() + direction
-    )
-    currentMonth.value = new Date(
-      selectedDate.value.getFullYear(),
-      selectedDate.value.getMonth(),
-      1
-    )
-    return
-  }
-
-  if (calendarMode.value === 'Week') {
-    selectedDate.value = new Date(
-      selectedDate.value.getFullYear(),
-      selectedDate.value.getMonth(),
-      selectedDate.value.getDate() + direction * 7
+      selectedDate.value.getDate() + step
     )
     currentMonth.value = new Date(
       selectedDate.value.getFullYear(),
@@ -192,164 +220,133 @@ function changeMonth(direction: number) {
     currentMonth.value.getMonth() + direction,
     1
   )
-
-  selectedDate.value = new Date(
-    currentMonth.value.getFullYear(),
-    currentMonth.value.getMonth(),
-    10
-  )
+  selectedDate.value = new Date(currentMonth.value)
 }
 
 function goToday() {
-  selectedDate.value = new Date(2026, 9, 10)
-  currentMonth.value = new Date(2026, 9, 1)
+  selectedDate.value = new Date(today)
+  currentMonth.value = new Date(today.getFullYear(), today.getMonth(), 1)
 }
 
 function changeMode(mode: 'Month' | 'Week' | 'Day') {
   calendarMode.value = mode
 }
 
-// SEARCH
+// ===== SEARCH =====
 const searchSchedule = ref('')
 
-const filteredRecruitments = computed(() =>
-  recruitments.value.filter(item =>
-    `${item.name} ${item.position} ${item.stage}`
+const filteredItems = computed(() =>
+  items.value.filter(item =>
+    `${item.name} ${item.position} ${item.statusLabel}`
       .toLowerCase()
       .includes(searchSchedule.value.toLowerCase())
   )
 )
 
-// STATISTIK
-const totalRecruitment = computed(() => recruitments.value.length)
+// ===== STATISTIK =====
+const totalLowongan = computed(() => items.value.length)
+const totalDibuka = computed(() => items.value.filter(i => i.status === 'dibuka').length)
+const totalDitutup = computed(() => items.value.filter(i => i.status === 'ditutup').length)
+const totalDraft = computed(() => items.value.filter(i => i.status === 'draft').length)
 
-const inProgress = computed(() =>
-  recruitments.value.filter(item =>
-    item.stage === 'Tes Online' || item.stage === 'Interview'
-  ).length
-)
-
-const completed = computed(() =>
-  recruitments.value.filter(item =>
-    item.stage === 'Pengumuman'
-  ).length
-)
-
-const delayed = computed(() =>
-  recruitments.value.filter(item =>
-    item.stage === 'Surat Lamaran'
-  ).length
-)
-
-// POSISI EVENT DI TIMELINE
-function eventGridStyle(item: Recruitment) {
-  if (calendarMode.value === 'Month') {
-    const start = Math.max(1, item.start)
-    const end = Math.min(daysInMonth.value, item.end)
-
-    if (end < start) {
-      return { display: 'none' }
-    }
-
-    return {
-      gridColumn: `${start} / ${end + 1}`
-    }
-  }
-
-  if (calendarMode.value === 'Week') {
-    const first = weekDays.value[0]?.number ?? 1
-    const start = Math.max(1, item.start - first + 1)
-    const end = Math.min(7, item.end - first + 1)
-
-    if (end < 1 || start > 7 || end < start) {
-      return { display: 'none' }
-    }
-
-    return {
-      gridColumn: `${start} / ${end + 1}`
-    }
-  }
-
-  return {
-    gridColumn: '10 / 13'
-  }
-}
-
-function eventLabel(item: Recruitment) {
+// ===== POSISI EVENT DI TIMELINE =====
+function eventGridStyle(item: TimelineItem) {
   if (calendarMode.value === 'Day') {
-    return `${item.stage} · 09:00 - 12:00`
+    const d = startOfDay(selectedDate.value)
+    if (d < item.startDate || d > item.endDate) return { display: 'none' }
+    return { gridColumn: '1 / 25' }
   }
 
-  return `${item.stage} · ${item.start} – ${item.end} Okt`
+  const cols = columnDates.value
+  const first = cols[0]
+  const last = cols[cols.length - 1]
+  if (!first || !last) return { display: 'none' }
+
+  if (item.endDate < first || item.startDate > last) {
+    return { display: 'none' }
+  }
+
+  const s = Math.max(0, diffDays(item.startDate, first))
+  const e = Math.min(cols.length - 1, diffDays(item.endDate, first))
+  return { gridColumn: `${s + 1} / ${e + 2}` }
 }
 
+function eventLabel(item: TimelineItem) {
+  if (calendarMode.value === 'Day') return item.statusLabel
+  return `${shortDate(item.startDate)} – ${shortDate(item.endDate)}`
+}
 
-// FORM TAMBAH DAN EDIT
-const showAddModal = ref(false)
-const showEditModal = ref(false)
-const selectedSchedule = ref<Recruitment | null>(null)
+// ===== MODAL ATUR JADWAL (create.vue) =====
+const showModal = ref(false)
+const selectedId = ref<number | null>(null)
+const isSaving = ref(false)
+const errorMsg = ref('')
 
 function openAddModal() {
-  showAddModal.value = true
+  errorMsg.value = ''
+  selectedId.value = null
+  showModal.value = true
 }
 
-function addSchedule(data: Omit<Recruitment, 'id' | 'avatar' | 'color'>) {
-  const colorMap: Record<Stage, string> = {
-    'Surat Lamaran': 'blue',
-    'Tes Online': 'green',
-    'Interview': 'purple',
-    'Pengumuman': 'orange'
+function openEditModal(item: TimelineItem) {
+  errorMsg.value = ''
+  selectedId.value = item.id
+  showModal.value = true
+}
+
+async function saveSchedule(data: {
+  id: number
+  tgl_buka: string
+  batas_lamaran: string
+  status: StatusLowongan
+}) {
+  isSaving.value = true
+  errorMsg.value = ''
+  try {
+    const original = lowongans.value.find(l => l.id === data.id)
+    if (!original) throw new Error('Lowongan tidak ditemukan.')
+
+    // kirim data lengkap supaya lolos validasi update di backend
+    await updateJadwalLowongan(data.id, {
+      judul: original.judul,
+      deskripsi: original.deskripsi,
+      persyaratan: original.persyaratan,
+      lokasi: original.lokasi,
+      tipe: original.tipe,
+      gaji_min: original.gaji_min,
+      gaji_maks: original.gaji_maks,
+      kuota: original.kuota,
+      tgl_buka: data.tgl_buka,
+      batas_lamaran: data.batas_lamaran,
+      status: data.status
+    })
+    showModal.value = false
+  } catch (error: any) {
+    console.error('Error updating lowongan:', error)
+    errorMsg.value = error?.response?.data?.message || 'Gagal menyimpan jadwal.'
+  } finally {
+    isSaving.value = false
   }
-
-  recruitments.value.push({
-    ...data,
-    id: Date.now(),
-    color: colorMap[data.stage],
-    avatar: 'https://i.pravatar.cc/100?img=11'
-  })
-  showAddModal.value = false
 }
-
-function openEditModal(item: Recruitment) {
-  selectedSchedule.value = { ...item }
-  showEditModal.value = true
-}
-
-function updateSchedule(data: Recruitment) {
-  const index = recruitments.value.findIndex(item => item.id === data.id)
-  if (index !== -1) {
-    const colorMap: Record<Stage, string> = {
-      'Surat Lamaran': 'blue',
-      'Tes Online': 'green',
-      'Interview': 'purple',
-      'Pengumuman': 'orange'
-    }
-    recruitments.value[index] = { ...data, color: colorMap[data.stage] }
-  }
-  showEditModal.value = false
-  selectedSchedule.value = null
-}
-
 </script>
 
 <template>
-
   <div class="page">
     <!-- HEADER -->
     <header class="head">
       <div class="head__left">
         <span class="head__icon"><i class="bi bi-calendar-week"></i></span>
         <div>
-          <h1>Jadwal Interview</h1>
-          <p>Atur dan pantau seluruh tahapan rekrutmen serta jadwal interview kandidat.</p>
+          <h1>Jadwal Lowongan</h1>
+          <p>Pantau kapan setiap lowongan dibuka dan ditutup.</p>
         </div>
       </div>
 
       <nav class="crumb">
         <i class="bi bi-house-door"></i>
-        <RouterLink to="/admin">Dashboard</RouterLink>
+        <RouterLink to="/perusahaan">Dashboard</RouterLink>
         <span>/</span>
-        <b>Jadwal Interview</b>
+        <b>Jadwal Lowongan</b>
       </nav>
     </header>
 
@@ -358,37 +355,37 @@ function updateSchedule(data: Recruitment) {
       <article class="stat">
         <div class="stat__top">
           <span class="stat__icon blue"><i class="bi bi-calendar-check"></i></span>
-          <span class="stat__badge blue">Seluruh tahapan</span>
+          <span class="stat__badge blue">Semua status</span>
         </div>
-        <small class="stat__title">TOTAL REKRUTMEN</small>
-        <strong class="stat__value">{{ totalRecruitment }} <span>jadwal</span></strong>
+        <small class="stat__title">TOTAL LOWONGAN</small>
+        <strong class="stat__value">{{ totalLowongan }} <span>lowongan</span></strong>
       </article>
 
       <article class="stat">
         <div class="stat__top">
           <span class="stat__icon green"><i class="bi bi-arrow-repeat"></i></span>
-          <span class="stat__badge green">Seleksi berjalan</span>
+          <span class="stat__badge green">Menerima lamaran</span>
         </div>
-        <small class="stat__title">DALAM PROSES</small>
-        <strong class="stat__value">{{ inProgress }} <span>kandidat</span></strong>
+        <small class="stat__title">DIBUKA</small>
+        <strong class="stat__value">{{ totalDibuka }} <span>lowongan</span></strong>
       </article>
 
       <article class="stat">
         <div class="stat__top">
           <span class="stat__icon purple"><i class="bi bi-check-circle"></i></span>
-          <span class="stat__badge purple">Tahap akhir</span>
+          <span class="stat__badge purple">Sudah selesai</span>
         </div>
-        <small class="stat__title">SELESAI</small>
-        <strong class="stat__value">{{ completed }} <span>kandidat</span></strong>
+        <small class="stat__title">DITUTUP</small>
+        <strong class="stat__value">{{ totalDitutup }} <span>lowongan</span></strong>
       </article>
 
       <article class="stat">
         <div class="stat__top">
           <span class="stat__icon orange"><i class="bi bi-hourglass-split"></i></span>
-          <span class="stat__badge orange">Menunggu proses</span>
+          <span class="stat__badge orange">Belum dipublikasi</span>
         </div>
-        <small class="stat__title">TERTUNDA</small>
-        <strong class="stat__value">{{ delayed }} <span>kandidat</span></strong>
+        <small class="stat__title">DRAFT</small>
+        <strong class="stat__value">{{ totalDraft }} <span>lowongan</span></strong>
       </article>
     </section>
 
@@ -397,7 +394,7 @@ function updateSchedule(data: Recruitment) {
       <div class="panel-heading">
         <div class="panel-heading__title">
           <span class="panel-heading__line"></span>
-          <h3>Kalender Jadwal Rekrutmen</h3>
+          <h3>Kalender Lowongan</h3>
           <span class="panel-heading__badge">{{ monthName }}</span>
         </div>
       </div>
@@ -428,7 +425,7 @@ function updateSchedule(data: Recruitment) {
         <div class="calendar-actions">
           <label class="search">
             <i class="bi bi-search"></i>
-            <input v-model="searchSchedule" placeholder="Cari nama pelamar atau posisi..." />
+            <input v-model="searchSchedule" placeholder="Cari judul, lokasi, atau status..." />
           </label>
 
           <button class="btn btn--primary" @click="openAddModal">
@@ -441,7 +438,10 @@ function updateSchedule(data: Recruitment) {
       <div class="table-wrap timeline-scroll">
         <div class="timeline">
           <div class="timeline-header">
-            <div class="candidate-header">Pelamar / Posisi</div>
+            <div class="candidate-header">
+              <span class="row-no">No</span>
+              <span>Lowongan / Lokasi</span>
+            </div>
             <div class="date-header" :style="timelineGridStyle">
               <div
                 v-for="(day, index) in timelineDays"
@@ -460,13 +460,15 @@ function updateSchedule(data: Recruitment) {
             </div>
           </div>
 
+          <div v-if="isLoading" class="empty">Memuat lowongan...</div>
+
           <div
-            v-for="item in filteredRecruitments"
+            v-for="(item, idx) in filteredItems"
             :key="item.id"
             class="timeline-row"
           >
             <div class="candidate-info">
-              <img :src="item.avatar" :alt="item.name" />
+              <span class="row-no">{{ idx + 1 }}</span>
               <div class="candidate-name">
                 <strong>{{ item.name }}</strong>
                 <span>{{ item.position }}</span>
@@ -486,52 +488,58 @@ function updateSchedule(data: Recruitment) {
                 :class="item.color"
                 @click="openEditModal(item)"
                 :style="eventGridStyle(item)"
-                :title="item.stage"
+                :title="`${item.name} · ${item.statusLabel}`"
               >
-                <strong>{{ item.stage }}</strong>
+                <strong>{{ item.statusLabel }}</strong>
                 <span>{{ eventLabel(item) }}</span>
               </div>
             </div>
           </div>
 
-          <div v-if="filteredRecruitments.length === 0" class="empty">
-            Jadwal tidak ditemukan. Coba ubah kata kunci pencarian.
+          <div v-if="!isLoading && filteredItems.length === 0" class="empty">
+            Lowongan tidak ditemukan. Coba ubah kata kunci pencarian.
           </div>
         </div>
       </div>
 
       <!-- KETERANGAN -->
       <div class="legend">
-        <span><i class="legend-dot blue-dot"></i> Surat Lamaran</span>
-        <span><i class="legend-dot green-dot"></i> Tes Online</span>
-        <span><i class="legend-dot purple-dot"></i> Interview</span>
-        <span><i class="legend-dot orange-dot"></i> Pengumuman</span>
+        <span><i class="legend-dot blue-dot"></i> Draft</span>
+        <span><i class="legend-dot green-dot"></i> Dibuka</span>
+        <span><i class="legend-dot orange-dot"></i> Ditutup</span>
       </div>
 
       <div class="foot">
-        <small>Menampilkan <b>{{ filteredRecruitments.length }}</b> dari <b>{{ recruitments.length }}</b> jadwal rekrutmen</small>
-        <span class="foot-note"><i class="bi bi-info-circle"></i> Geser tabel ke samping untuk melihat seluruh tanggal.</span>
+        <small>Menampilkan <b>{{ filteredItems.length }}</b> dari <b>{{ items.length }}</b> lowongan</small>
+        <span class="foot-note"><i class="bi bi-info-circle"></i> Geser tabel ke samping untuk melihat seluruh tanggal. Klik bar untuk mengubah jadwal.</span>
       </div>
     </section>
 
     <CreateJadwal
-      :show="showAddModal"
-      :max-date="daysInMonth"
-      @close="showAddModal = false"
-      @save="addSchedule"
-    />
-
-    <EditJadwal
-      :show="showEditModal"
-      :schedule="selectedSchedule"
-      :max-date="daysInMonth"
-      @close="showEditModal = false"
-      @save="updateSchedule"
+      :show="showModal"
+      :lowongans="lowongans"
+      :selected-id="selectedId"
+      :saving="isSaving"
+      :error-msg="errorMsg"
+      @close="showModal = false"
+      @save="saveSchedule"
     />
   </div>
 </template>
 
 <style scoped>
+.candidate-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.row-no {
+  flex-shrink: 0;
+  width: 32px;
+  text-align: center;
+  font-weight: 600;
+  color: #64748b;
+}
 
 .page {
   display: flex;
@@ -673,10 +681,25 @@ function updateSchedule(data: Recruitment) {
   font-weight: 500;
 }
 
-.blue { background: #e8f0ff; color: #2563eb; }
-.green { background: #e2f7ea; color: #16a34a; }
-.purple { background: #f1eaff; color: #7c3aed; }
-.orange { background: #ffefe0; color: #f97316; }
+.blue {
+  background: #e8f0ff;
+  color: #2563eb;
+}
+
+.green {
+  background: #e2f7ea;
+  color: #16a34a;
+}
+
+.purple {
+  background: #f1eaff;
+  color: #7c3aed;
+}
+
+.orange {
+  background: #ffefe0;
+  color: #f97316;
+}
 
 /* PANEL */
 .panel {
@@ -1061,10 +1084,21 @@ function updateSchedule(data: Recruitment) {
   border-radius: 50%;
 }
 
-.blue-dot { background: #2563eb; }
-.green-dot { background: #16a34a; }
-.purple-dot { background: #7c3aed; }
-.orange-dot { background: #f97316; }
+.blue-dot {
+  background: #2563eb;
+}
+
+.green-dot {
+  background: #16a34a;
+}
+
+.purple-dot {
+  background: #7c3aed;
+}
+
+.orange-dot {
+  background: #f97316;
+}
 
 .foot {
   display: flex;
@@ -1243,6 +1277,66 @@ function updateSchedule(data: Recruitment) {
   flex-shrink: 0;
 }
 
+.dlg-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 16px;
+}
+
+.dlg {
+  background: #fff;
+  border-radius: 14px;
+  padding: 22px;
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dlg h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.dlg-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.dlg-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.dlg-field input,
+.dlg-field select {
+  padding: 9px 10px;
+  border: 1px solid #d5dae3;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.dlg-error {
+  margin: 0;
+  color: #dc2626;
+  font-size: 13px;
+}
+
+.dlg-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 /* RESPONSIVE */
 @media (max-width: 900px) {
   .stats {
@@ -1350,7 +1444,11 @@ function updateSchedule(data: Recruitment) {
   }
 }
 
-.event-bar { cursor: pointer; }
-.event-bar:hover { filter: brightness(.96); }
+.event-bar {
+  cursor: pointer;
+}
 
+.event-bar:hover {
+  filter: brightness(.96);
+}
 </style>

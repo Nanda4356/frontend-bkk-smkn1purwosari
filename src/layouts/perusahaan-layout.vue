@@ -18,47 +18,44 @@ const menu = [
         to: '/perusahaan',
         exact: true,
       },
+    ],
+  },
+  {
+    title: 'FITUR PERUSAHAAN',
+    items: [
       {
         label: 'Data Pelamar',
         icon: 'bi-people',
         to: '/perusahaan/data-pelamar',
       },
-    ],
-  },
-  {
-    title: 'REKRUTMEN & OPERASIONAL',
-    items: [
       {
         label: 'Kelola Lowongan',
         icon: 'bi-briefcase',
         to: '/perusahaan/lowongan-kerja',
+        badge: 'lowongan',
       },
       {
-        label: 'Jadwal Interview',
+        label: 'Jadwal Rekrutment',
         icon: 'bi-calendar-event',
         to: '/perusahaan/jadwal-interview',
       },
-    ],
-  },
-  {
-    title: 'PENGATURAN & INFORMASI',
-    items: [
       {
         label: 'Profil Perusahaan',
         icon: 'bi-building',
         to: '/perusahaan/profil',
-      },
-      {
-        label: 'Pengumuman',
-        icon: 'bi-megaphone',
-        to: '/perusahaan/pengumuman',
       },
     ],
   },
 ]
 
 
-// Nama perusahaan dari sesi login (simulasi). Nanti dari API Laravel.
+/* ---------- data dari database ---------- */
+const perusahaan = ref(null) // profil perusahaan yang sedang login
+const lowongans = ref([])
+const isLoading = ref(false)
+const logoError = ref(false)
+
+// cadangan dari sesi login selama data API belum dimuat
 function bacaSesi() {
   try {
     const sesi = JSON.parse(localStorage.getItem('bkk-sesi') || 'null')
@@ -68,7 +65,30 @@ function bacaSesi() {
   }
 }
 
-const namaPerusahaan = computed(() => bacaSesi()?.nama || 'Perusahaan')
+const fetchProfilPerusahaan = async () => {
+  try {
+    const response = await Api.get('/perusahaan/profil')
+    perusahaan.value = response.data.data || response.data
+  } catch (error) {
+    console.error('Error fetching profil perusahaan:', error)
+  }
+}
+
+const fetchDataLowongan = async () => {
+  isLoading.value = true
+  try {
+    const response = await Api.get('/perusahaan/lowongan')
+    lowongans.value = response.data.data || response.data
+  } catch (error) {
+    console.error('Error fetching lowongan:', error)
+  } finally {
+    isLoading.value = false
+  }
+}
+
+const namaPerusahaan = computed(
+  () => perusahaan.value?.nama || bacaSesi()?.nama || 'Perusahaan',
+)
 
 const inisial = computed(() =>
   namaPerusahaan.value
@@ -80,6 +100,26 @@ const inisial = computed(() =>
     .join('')
     .toUpperCase(),
 )
+
+// logo_path -> URL gambar (butuh `php artisan storage:link`)
+const logoUrl = computed(() => {
+  const path = perusahaan.value?.logo_path
+  if (!path) return null
+  if (/^(https?:)?\/\/|^data:/.test(path)) return path
+
+  const base =
+    import.meta.env.VITE_STORAGE_URL ||
+    String(Api.defaults?.baseURL ?? '').replace(/\/api\/?$/, '') + '/storage'
+
+  return `${base}/${path.replace(/^\/+/, '').replace(/^storage\//, '')}`
+})
+
+// jumlah lowongan berstatus dibuka, tampil sebagai badge di menu
+const totalDibuka = computed(
+  () => lowongans.value.filter((l) => l.status === 'dibuka').length,
+)
+
+const badgeFor = (item) => (item.badge === 'lowongan' ? totalDibuka.value : 0)
 
 // Dashboard hanya menyala di /perusahaan persis.
 // Menu lain tetap menyala di sub-halamannya, mis. /perusahaan/lowongan/tambah.
@@ -127,9 +167,12 @@ function tekanTombol(e) {
   if (e.key === 'Escape') batalKeluar()
 }
 
-onMounted(() => window.addEventListener('keydown', tekanTombol))
+onMounted(async () => {
+  window.addEventListener('keydown', tekanTombol)
+  await Promise.all([fetchProfilPerusahaan(), fetchDataLowongan()])
+})
 onBeforeUnmount(() => window.removeEventListener('keydown', tekanTombol))
-</script> 
+</script>
 
 <template>
   <div class="perusahaan">
@@ -148,15 +191,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', tekanTombol))
       <nav class="nav">
         <div v-for="g in menu" :key="g.title" class="group">
           <p class="group__title">{{ g.title }}</p>
-          <RouterLink
-            v-for="item in g.items"
-            :key="item.label"
-            v-bind="linkProps(item)"
-            class="link"
-            @click="open = false"
-          >
+          <RouterLink v-for="item in g.items" :key="item.label" v-bind="linkProps(item)" class="link"
+            @click="open = false">
             <i class="bi" :class="item.icon"></i>
             {{ item.label }}
+            <span v-if="badgeFor(item)" class="badge">{{ badgeFor(item) }}</span>
           </RouterLink>
         </div>
       </nav>
@@ -180,20 +219,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', tekanTombol))
         </label>
 
         <div class="topbar__right">
-          <button type="button" class="icon-btn" aria-label="Pesan">
-            <i class="bi bi-envelope"></i>
-          </button>
-          <button type="button" class="icon-btn" aria-label="Notifikasi">
-            <i class="bi bi-bell"></i>
-            <span class="dot"></span>
-          </button>
-
+          <RouterLink to="/" class="beranda">
+            <i class="bi bi-house-door"></i>
+            <span>Beranda</span>
+          </RouterLink>
           <div class="profile">
-          <span class="avatar">{{ inisial }}</span>
-          <div class="profile__text">
-            <strong>{{ namaPerusahaan }}</strong>
-            <small>Perusahaan Mitra</small>
-          </div>
+            <span class="avatar">
+              <img v-if="logoUrl && !logoError" :src="logoUrl" :alt="namaPerusahaan" @error="logoError = true" />
+              <template v-else>{{ inisial }}</template>
+            </span>
+            <div class="profile__text">
+              <strong>{{ namaPerusahaan }}</strong>
+              <small>Perusahaan Mitra</small>
+            </div>
           </div>
         </div>
       </header>
@@ -224,6 +262,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', tekanTombol))
 </template>
 
 <style scoped>
+.beranda {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #2563eb;
+  text-decoration: none;
+  background: #eaf1fe;
+  border-radius: 8px;
+  transition: background 0.2s;
+}
+
+.beranda:hover {
+  background: #dbe8ff;
+}
+
 .perusahaan {
   display: grid;
   grid-template-columns: 210px 1fr;
@@ -239,7 +295,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', tekanTombol))
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #F6FBFF; /* disamakan dengan latar konten */
+  background: #F6FBFF;
+  /* disamakan dengan latar konten */
   border-right: 1px solid #e6eef7;
   padding: 16px 12px;
   overflow-y: auto;
@@ -456,6 +513,29 @@ onBeforeUnmount(() => window.removeEventListener('keydown', tekanTombol))
   color: #64748b;
 }
 
+.avatar {
+  overflow: hidden;
+}
+
+.avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.badge {
+  margin-left: auto;
+  min-width: 18px;
+  padding: 1px 6px;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+  color: #1d4ed8;
+  background: #dbeafe;
+  border-radius: 999px;
+}
+
 .content {
   padding: 22px;
 }
@@ -568,6 +648,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', tekanTombol))
 
   .profile__text {
     display: none;
+  }
+}
+
+@media (max-width: 650px) {
+  .beranda span {
+    display: none;
+    /* di HP tampil ikon saja */
   }
 }
 

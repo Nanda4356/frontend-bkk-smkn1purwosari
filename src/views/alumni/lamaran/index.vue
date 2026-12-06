@@ -1,55 +1,123 @@
+
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
+import Api from '../../../api/index'
 
 const profil = ref(null)
 const list = ref([])
+const loading = ref(false)
 
-function muat() {
-  profil.value = sesi.value ? cariProfil(sesi.value.email) : null
-  list.value = daftarLamaranSaya(sesi.value?.email, profil.value?.nisn)
+const LABEL_STATUS = {
+  dikirim: 'Dikirim',
+  diproses: 'Diproses',
+  wawancara: 'Wawancara',
+  diterima: 'Diterima',
+  ditolak: 'Ditolak',
 }
 
-muat()
+const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
 
-/* filter status */
-const filter = ref('semua')
+function fmtTanggal(iso) {
+  if (!iso) return '-'
+  const [y, m, d] = iso.slice(0, 10).split('-')
+  return `${Number(d)} ${BULAN[Number(m) - 1]} ${y}`
+}
 
-const pilihan = computed(() => [
-  { kode: 'semua', label: 'Semua', jumlah: list.value.length },
-  ...Object.entries(STATUS_ALUMNI).map(([kode, s]) => ({
-    kode,
-    label: s.label,
-    jumlah: list.value.filter((l) => kodeStatus(l) === kode).length,
-  })),
-])
-
-const tersaring = computed(() =>
-  list.value.filter((l) => filter.value === 'semua' || kodeStatus(l) === filter.value),
-)
-
-/* halaman */
-const perPage = 5
-const page = ref(1)
-const pages = computed(() => Math.max(1, Math.ceil(tersaring.value.length / perPage)))
-const rows = computed(() =>
-  tersaring.value.slice((page.value - 1) * perPage, page.value * perPage),
-)
-const dari = computed(() => (tersaring.value.length ? (page.value - 1) * perPage + 1 : 0))
-const sampai = computed(() => (page.value - 1) * perPage + rows.value.length)
-
-watch(filter, () => (page.value = 1))
-watch(pages, (n) => {
-  if (page.value > n) page.value = n
+const dariApi = (l) => ({
+  id: l.id,
+  posisi: l.lowongan?.judul ?? '-',
+  perusahaan: l.lowongan?.perusahaan?.nama ?? l.lowongan?.perusahaan?.nama_perusahaan ?? '-',
+  tipe: l.lowongan?.tipe ?? '',
+  tanggal: fmtTanggal(l.created_at),
+  status: l.status,
+  statusLabel: LABEL_STATUS[l.status] ?? l.status,
+  catatan: l.catatan_perusahaan ?? '',
 })
 
-// Status ikut berubah jika data lamaran diperbarui di tab lain.
-function sinkron(e) {
-  if (e.key === LAMARAN_KEY) muat()
+async function fetchDataLamaran() {
+  loading.value = true
+
+  try {
+    const response = await Api.get('/alumni/lamaran')
+    const data = response.data.data || response.data
+    list.value = data.map(dariApi)
+  } catch (error) {
+    console.error('Error fetching lamaran:', error)
+    list.value = []
+  } finally {
+    loading.value = false
+  }
 }
 
-onMounted(() => window.addEventListener('storage', sinkron))
-onBeforeUnmount(() => window.removeEventListener('storage', sinkron))
+async function fetchProfil() {
+  try {
+    const res = await Api.get('/alumni/profil')
+    profil.value = res.data.data ?? res.data
+  } catch (error) {
+    console.error('Error fetching profil:', error)
+    profil.value = null
+  }
+}
+
+const profilLengkap = computed(() => {
+  const p = profil.value
+
+  return !!(
+    p &&
+    p.nama &&
+    p.nisn &&
+    p.jurusan &&
+    p.tahun &&
+    p.telp &&
+    p.alamat &&
+    (p.cv || p.cv_path)
+  )
+})
+
+const profilTerverifikasi = computed(
+  () => (profil.value?.statusVerifikasi ?? profil.value?.status_verifikasi) === 'terverifikasi'
+)
+
+const siapMelamar = computed(
+  () => profilLengkap.value && profilTerverifikasi.value
+)
+
+const alasanBelumSiap = computed(() => {
+  if (!profilLengkap.value) {
+    return 'Lengkapi data diri, kontak, dan unggah CV terlebih dahulu.'
+  }
+
+  if (!profilTerverifikasi.value) {
+    return 'Profil Anda sedang menunggu verifikasi admin BKK.'
+  }
+
+  return ''
+})
+
+onMounted(() => {
+  fetchDataLamaran()
+  fetchProfil()
+})
+
+const perPage = 5
+const page = ref(1)
+
+const pages = computed(() =>
+  Math.max(1, Math.ceil(list.value.length / perPage))
+)
+
+const rows = computed(() =>
+  list.value.slice((page.value - 1) * perPage, page.value * perPage)
+)
+
+const dari = computed(() =>
+  list.value.length ? (page.value - 1) * perPage + 1 : 0
+)
+
+const sampai = computed(() =>
+  (page.value - 1) * perPage + rows.value.length
+)
 </script>
 
 <template>
@@ -65,75 +133,100 @@ onBeforeUnmount(() => window.removeEventListener('storage', sinkron))
       <p>Pantau lamaran pekerjaan yang telah Anda kirim melalui BKK SMKN 1 Purwosari.</p>
     </header>
 
-    <!-- belum ada lamaran -->
-    <section v-if="!list.length" class="kartu kosong">
-      <span class="kosong__icon"><i class="bi bi-file-earmark-text"></i></span>
-      <h2>Belum Ada Lamaran</h2>
-      <p v-if="!profil">Lengkapi profil Anda terlebih dahulu sebelum melamar pekerjaan.</p>
-      <p v-else>Lamaran yang Anda kirim akan tampil di halaman ini.</p>
-      <RouterLink v-if="!profil" to="/alumni/profil" class="btn btn--biru">Lengkapi Profil</RouterLink>
-      <RouterLink v-else to="/" class="btn btn--biru">Lihat Lowongan</RouterLink>
+    <section v-if="loading" class="kartu kosong">
+      <span class="kosong__icon">
+        <i class="bi bi-arrow-repeat"></i>
+      </span>
+      <h2>Memuat Lamaran</h2>
+      <p>Sedang mengambil data lamaran Anda...</p>
     </section>
 
-    <template v-else>
-      <div class="filter">
-        <button
-          v-for="p in pilihan"
-          :key="p.kode"
-          type="button"
-          class="filter__btn"
-          :class="{ aktif: filter === p.kode }"
-          @click="filter = p.kode"
-        >
-          {{ p.label }} <span>{{ p.jumlah }}</span>
-        </button>
-      </div>
+    <section v-else-if="!list.length" class="kartu kosong">
+      <span class="kosong__icon">
+        <i class="bi bi-file-earmark-text"></i>
+      </span>
 
-      <section class="kartu">
-        <ul v-if="rows.length" class="daftar">
-          <li v-for="l in rows" :key="l.id">
-            <span class="daftar__icon"><i class="bi bi-briefcase"></i></span>
-            <div class="daftar__info">
-              <b>{{ l.lowongan }}</b>
-              <span>{{ l.perusahaan }}</span>
-              <small>Dikirim {{ tglPanjang(l.tanggal) }}</small>
-            </div>
-            <span class="status" :class="kodeStatus(l)">
-              <i class="bi" :class="STATUS_ALUMNI[kodeStatus(l)].ikon"></i>
-              {{ STATUS_ALUMNI[kodeStatus(l)].label }}
-            </span>
-            <RouterLink :to="`/alumni/lamaran/${l.id}`" class="btn btn--putih">
-              <i class="bi bi-eye"></i> Lihat Detail
-            </RouterLink>
-          </li>
-        </ul>
-        <p v-else class="nihil">Tidak ada lamaran dengan status ini.</p>
+      <h2>Belum Ada Lamaran</h2>
 
-        <footer class="foot">
-          <span>
-            Menampilkan <b>{{ dari }}-{{ sampai }}</b> dari <b>{{ tersaring.length }}</b> lamaran
+      <template v-if="!siapMelamar">
+        <p>{{ alasanBelumSiap }}</p>
+        <RouterLink to="/alumni/profil" class="btn btn--biru">
+          Lengkapi Profil
+        </RouterLink>
+      </template>
+
+      <template v-else>
+        <p>Lamaran yang Anda kirim akan tampil di halaman ini.</p>
+        <RouterLink to="/lowongan" class="btn btn--biru">
+          Lihat Lowongan
+        </RouterLink>
+      </template>
+    </section>
+
+    <section v-else class="kartu">
+      <ul class="daftar">
+        <li v-for="l in rows" :key="l.id">
+          <span class="daftar__icon">
+            <i class="bi bi-briefcase"></i>
           </span>
-          <div class="pager">
-            <button type="button" class="pg" :disabled="page === 1" aria-label="Sebelumnya" @click="page--">
-              &lsaquo;
-            </button>
-            <button
-              v-for="n in pages"
-              :key="n"
-              type="button"
-              class="pg"
-              :class="{ aktif: page === n }"
-              @click="page = n"
-            >
-              {{ n }}
-            </button>
-            <button type="button" class="pg" :disabled="page === pages" aria-label="Berikutnya" @click="page++">
-              &rsaquo;
-            </button>
+
+          <div class="daftar__info">
+            <b>{{ l.posisi }}</b>
+            <span>{{ l.perusahaan }}</span>
+            <small>Dikirim {{ l.tanggal }}</small>
           </div>
-        </footer>
-      </section>
-    </template>
+
+          <span class="status" :class="l.status">
+            {{ l.statusLabel }}
+          </span>
+
+          <RouterLink :to="`/alumni/lamaran/${l.id}`" class="btn btn--putih">
+            <i class="bi bi-eye"></i>
+            Lihat Detail
+          </RouterLink>
+        </li>
+      </ul>
+
+      <footer class="foot">
+        <span>
+          Menampilkan <b>{{ dari }}-{{ sampai }}</b> dari
+          <b>{{ list.length }}</b> lamaran
+        </span>
+
+        <div class="pager">
+          <button
+            type="button"
+            class="pg"
+            :disabled="page === 1"
+            aria-label="Sebelumnya"
+            @click="page--"
+          >
+            &lsaquo;
+          </button>
+
+          <button
+            v-for="n in pages"
+            :key="n"
+            type="button"
+            class="pg"
+            :class="{ aktif: page === n }"
+            @click="page = n"
+          >
+            {{ n }}
+          </button>
+
+          <button
+            type="button"
+            class="pg"
+            :disabled="page === pages"
+            aria-label="Berikutnya"
+            @click="page++"
+          >
+            &rsaquo;
+          </button>
+        </div>
+      </footer>
+    </section>
   </div>
 </template>
 
@@ -183,48 +276,6 @@ onBeforeUnmount(() => window.removeEventListener('storage', sinkron))
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
 }
 
-.filter {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.filter__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 12px;
-  font-family: inherit;
-  font-size: 10.5px;
-  font-weight: 600;
-  color: #64748b;
-  background: #fff;
-  border: 1px solid #e5eaf3;
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.filter__btn span {
-  min-width: 16px;
-  padding: 0 4px;
-  font-size: 9.5px;
-  line-height: 16px;
-  background: #f1f5f9;
-  border-radius: 999px;
-}
-
-.filter__btn.aktif {
-  color: #fff;
-  background: #2563eb;
-  border-color: #2563eb;
-}
-
-.filter__btn.aktif span {
-  color: #2563eb;
-  background: #fff;
-}
-
 .daftar {
   margin: 0;
   padding: 0 18px;
@@ -238,6 +289,10 @@ onBeforeUnmount(() => window.removeEventListener('storage', sinkron))
   gap: 14px;
   padding: 14px 0;
   border-bottom: 1px solid #f1f5f9;
+}
+
+.daftar li:last-child {
+  border-bottom: none;
 }
 
 .daftar__icon {
@@ -277,19 +332,24 @@ onBeforeUnmount(() => window.removeEventListener('storage', sinkron))
   align-items: center;
   justify-content: center;
   justify-self: start;
-  gap: 5px;
-  padding: 5px 10px;
+  padding: 6px 12px;
   font-size: 9.5px;
   font-weight: 700;
   border-radius: 999px;
+  white-space: nowrap;
 }
 
 .status.dikirim {
   color: #475569;
-  background: #eef2f7;
+  background: #f1f5f9;
 }
 
 .status.diproses {
+  color: #1d4ed8;
+  background: #dbeafe;
+}
+
+.status.wawancara {
   color: #b45309;
   background: #fef3c7;
 }
@@ -337,15 +397,6 @@ onBeforeUnmount(() => window.removeEventListener('storage', sinkron))
   background: #2563eb;
 }
 
-.nihil {
-  margin: 0;
-  padding: 30px 18px;
-  font-size: 11px;
-  text-align: center;
-  color: #94a3b8;
-  border-bottom: 1px solid #f1f5f9;
-}
-
 .foot {
   display: flex;
   align-items: center;
@@ -355,6 +406,7 @@ onBeforeUnmount(() => window.removeEventListener('storage', sinkron))
   padding: 12px 18px;
   font-size: 10.5px;
   color: #64748b;
+  border-top: 1px solid #f1f5f9;
 }
 
 .pager {
@@ -414,6 +466,10 @@ onBeforeUnmount(() => window.removeEventListener('storage', sinkron))
 }
 
 @media (max-width: 640px) {
+  .daftar {
+    padding: 0 12px;
+  }
+
   .daftar li {
     grid-template-columns: 40px minmax(0, 1fr);
     gap: 10px 12px;
@@ -421,10 +477,15 @@ onBeforeUnmount(() => window.removeEventListener('storage', sinkron))
 
   .daftar li .status {
     grid-column: 2;
+    justify-self: start;
   }
 
   .daftar li .btn {
     grid-column: 1 / -1;
+  }
+
+  .foot {
+    padding: 12px;
   }
 }
 </style>

@@ -187,65 +187,6 @@ async function fetchProfil() {
         </div>
 
         <div class="topbar__kanan">
-          <!-- Notifikasi -->
-          <div ref="wadahNotif" class="notif">
-            <button type="button" class="lonceng" :class="{ 'is-buka': notifBuka }" aria-label="Notifikasi"
-              :aria-expanded="notifBuka" @click="togelNotif">
-              <i class="bi bi-bell"></i>
-
-              <span v-if="jumlahBaru" class="lonceng__angka">
-                {{ jumlahBaru }}
-              </span>
-            </button>
-
-            <div v-if="notifBuka" class="panel" role="dialog" aria-label="Notifikasi">
-              <header class="panel__kepala">
-                <h4>Notifikasi</h4>
-
-                <span v-if="jumlahBaru" class="panel__baru">
-                  {{ jumlahBaru }} Baru
-                </span>
-              </header>
-
-              <ul v-if="notif.length" class="panel__daftar">
-                <li v-for="n in notif" :key="n.id">
-                  <button type="button" class="butir" :class="{ 'is-baru': n.baru }" @click="bukaNotif(n)">
-                    <span class="butir__ikon" :class="`butir__ikon--${n.kode}`">
-                      <i class="bi" :class="IKON_NOTIF[n.kode] || 'bi-clock'"></i>
-                    </span>
-
-                    <span class="butir__isi">
-                      <strong>
-                        {{ n.judul }}
-
-                        <i v-if="n.baru" class="butir__titik"></i>
-                      </strong>
-
-                      <span>{{ n.teks }}</span>
-
-                      <small>
-                        <i class="bi bi-clock"></i>
-                        {{ n.waktu }}
-                      </small>
-                    </span>
-                  </button>
-                </li>
-              </ul>
-
-              <p v-else class="panel__nihil">
-                Belum ada notifikasi.
-              </p>
-
-              <footer v-if="jumlahBaru" class="panel__kaki">
-                <button type="button" @click="bacaSemua">
-                  Tandai semua dibaca
-                </button>
-              </footer>
-            </div>
-          </div>
-
-          <i class="garis"></i>
-
           <!-- Akun -->
           <RouterLink to="/alumni/profil" class="akun" aria-label="Profil">
             <span class="akun__avatar">
@@ -561,44 +502,6 @@ async function fetchProfil() {
 /* notifikasi */
 .notif {
   position: relative;
-}
-
-.lonceng {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  font-size: 15px;
-  color: #334155;
-  background: #f1f6ff;
-  border: 1px solid #e0eafb;
-  border-radius: 10px;
-  cursor: pointer;
-}
-
-.lonceng:hover,
-.lonceng.is-buka {
-  color: #1d4ed8;
-  background: #e6efff;
-}
-
-.lonceng__angka {
-  position: absolute;
-  top: -5px;
-  right: -5px;
-  display: grid;
-  place-items: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  box-sizing: border-box;
-  font-size: 9px;
-  font-weight: 700;
-  color: #fff;
-  background: #ef4444;
-  border: 2px solid #fff;
-  border-radius: 999px;
 }
 
 .panel {

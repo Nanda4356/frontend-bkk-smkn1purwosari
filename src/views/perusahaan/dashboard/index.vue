@@ -1,47 +1,342 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed, onMounted } from 'vue'
+import Api from '../../../api/index' 
 
-const chartPeriod = ref('Week')
+// ===== TIPE =====
+type TipeLowongan = 'penuh_waktu' | 'paruh_waktu' | 'magang' | 'kontrak'
+type StatusLowongan = 'draft' | 'dibuka' | 'ditutup'
+type StatusPerusahaan = 'menunggu' | 'disetujui' | 'ditolak'
+type StatusLamaran = 'pending' | 'berkas' | 'wawancara' | 'kesehatan' | 'diterima' | 'ditolak'
 
-const summaryCards = [
-  { title: 'Total Pelamar', value: '9', note: 'Peluang diterima', icon: '♙', color: 'blue', badge: 'Data Pelamar' },
-  { title: 'Total Lowongan Aktif', value: '7', note: '● draft 2 lowongan terbaru', icon: '▣', color: 'mint' },
-  { title: 'Total Kandidat Dalam Tahap Seleksi', value: '15', note: 'Proses seleksi', icon: '◉', color: 'sky', badge: 'Menunggu' },
-  { title: 'Total Kandidat Diterima', value: '207', note: '2 lamaran perlu verifikasi', icon: '✓', color: 'orange' },
-]
+interface Perusahaan {
+  id: number
+  user_id?: number
+  nama: string
+  bidang_usaha?: string | null
+  telp?: string
+  alamat?: string | null
+  deskripsi?: string | null
+  logo_path?: string | null
+  status?: StatusPerusahaan
+}
 
-const lineValues = [42, 50, 20, 28, 35, 24, 48, 45, 66, 63, 82, 61, 76, 72, 90, 67, 53]
-const linePoints = lineValues.map((value, index) => `${index * 22},${110 - value}`).join(' ')
-const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun']
+interface Lowongan {
+  id?: number
+  perusahaan_id?: number | null
+  judul: string
+  deskripsi: string
+  persyaratan?: string | null
+  lokasi?: string | null
+  tipe: TipeLowongan
+  gaji_min?: number | null
+  gaji_maks?: number | null
+  kuota?: number | null
+  batas_lamaran: string
+  status: StatusLowongan
+  created_at?: string
+  updated_at?: string
+}
 
-const categories = [
-  { label: 'ATPH', value: 30 },
-  { label: 'TPM', value: 48 },
-  { label: 'TKR', value: 42 },
-  { label: 'MCT', value: 60 },
-  { label: 'RPL', value: 76, active: true },
-  { label: 'DPI', value: 22 },
-]
+interface LamaranItem {
+  id?: number
+  nama: string
+  posisi: string
+  penempatan: string
+  jurusan: string
+  status: StatusLamaran
+  date: Date | null
+}
 
-const activityBars = Array.from({ length: 44 }, (_, index) => ({
-  red: 14 + ((index * 13) % 39),
-  dark: 24 + ((index * 17) % 42),
-}))
+// ===== FETCHING (role perusahaan) =====
+const perusahaan = ref<Perusahaan | null>(null)
+const lowongans = ref<Lowongan[]>([])
+const lamaranRaw = ref<Record<string, any>[]>([])
+const isLoading = ref(false)
 
-const jobRows = [
-  { position: 'Staff Administrasi', placement: 'Kantor Utama', date: '28 Sep 2025', status: 'Open' },
-  { position: 'Translator', placement: 'Kantor Utama', date: '25 Sep 2025', status: 'Open' },
-  { position: 'Operator Produksi', placement: 'Gudang Produksi', date: '3 Jul 2026', status: 'Closed' },
-]
+const fetchProfilPerusahaan = async () => {
+  try {
+    const response = await Api.get('/perusahaan/profil')
+    perusahaan.value = response.data.data || response.data
+  } catch (error) {
+    console.error('Error fetching profil perusahaan:', error)
+  }
+}
 
-const applicants = [
-  { name: 'Maya Indah Ningish', position: 'Operator Produksi', placement: 'Gudang Produksi', status: 'Unverified' },
-  { name: 'Novan Adi Putra', position: 'Quality Control', placement: 'Gudang Produksi', status: 'Review' },
-  { name: 'Nathana Putri A', position: 'Quality Control', placement: 'Gudang Produksi', status: 'Review' },
-]
+const fetchDataLowongan = async () => {
+  try {
+    const response = await Api.get('/perusahaan/lowongan')
+    lowongans.value = response.data.data || response.data
+  } catch (error) {
+    console.error('Error fetching lowongan:', error)
+  }
+}
 
-const statusBars = [34, 44, 55, 41, 68, 48]
-const statusLabels = ['Pending', 'Seleksi Berkas', 'Wawancara', 'Tes Kesehatan', 'Diterima', 'Ditolak']
+const fetchDataLamaran = async () => {
+  try {
+    const response = await Api.get('/perusahaan/pelamar')
+    lamaranRaw.value = response.data.data || response.data
+  } catch (error) {
+    console.error('Error fetching lamaran:', error)
+  }
+}
+
+onMounted(async () => {
+  isLoading.value = true
+  await Promise.all([fetchProfilPerusahaan(), fetchDataLowongan(), fetchDataLamaran()])
+  isLoading.value = false
+})
+
+// ===== HELPER =====
+function parseDate(value?: string | null): Date | null {
+  if (!value) return null
+  const d = new Date(value)
+  return isNaN(d.getTime()) ? null : d
+}
+
+function startOfDay(d: Date) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate())
+}
+
+function addDays(d: Date, n: number) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
+}
+
+function formatTanggal(value?: string | null) {
+  const d = parseDate(value)
+  return d
+    ? d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
+    : '-'
+}
+
+function normalizeStatus(raw?: string | null): StatusLamaran {
+  const v = (raw || '').toLowerCase()
+  if (v.includes('tolak') || v.includes('tidak')) return 'ditolak'
+  if (v.includes('terima')) return 'diterima'
+  if (v.includes('kesehatan')) return 'kesehatan'
+  if (v.includes('wawancara') || v.includes('interview')) return 'wawancara'
+  if (v.includes('berkas') || v.includes('seleksi')) return 'berkas'
+  return 'pending'
+}
+
+// SESUAIKAN di sini jika bentuk respons /perusahaan/pelamar berbeda.
+// Backend perlu me-load relasi: with('alumni.jurusan', 'lowongan')
+function mapLamaran(l: Record<string, any>): LamaranItem {
+  const alumni = l.alumni ?? l.user?.alumni ?? {}
+  const jur = alumni.jurusan
+
+  return {
+    id: l.id,
+    nama: alumni.nama ?? alumni.nama_lengkap ?? l.nama ?? l.user?.name ?? '-',
+    posisi: l.lowongan?.judul ?? l.judul ?? '-',
+    penempatan: l.lowongan?.lokasi ?? l.lokasi ?? '-',
+    jurusan: (typeof jur === 'string' ? jur : jur?.kode ?? jur?.singkatan ?? jur?.nama) ?? 'Lainnya',
+    status: normalizeStatus(l.status),
+    date: parseDate(l.created_at ?? l.tgl_lamaran)
+  }
+}
+
+// ===== DATA TURUNAN =====
+const lamarans = computed<LamaranItem[]>(() => lamaranRaw.value.map(mapLamaran))
+
+const namaPerusahaan = computed(() => perusahaan.value?.nama || 'Perusahaan')
+const totalDibuka = computed(() => lowongans.value.filter(l => l.status === 'dibuka').length)
+const totalDraft = computed(() => lowongans.value.filter(l => l.status === 'draft').length)
+
+const countStatus = (...list: StatusLamaran[]) =>
+  lamarans.value.filter(l => list.includes(l.status)).length
+
+// ===== KARTU RINGKASAN =====
+const summaryCards = computed(() => [
+  {
+    title: 'Total Pelamar',
+    value: String(lamarans.value.length),
+    note: '',
+    icon: '♙',
+    color: 'blue',
+    badge: 'Data Pelamar'
+  },
+  {
+    title: 'Total Lowongan Aktif',
+    value: String(totalDibuka.value),
+    note: `● ${totalDraft.value} lowongan masih draft`,
+    icon: '▣',
+    color: 'mint'
+  },
+  {
+    title: 'Total Kandidat Dalam Tahap Seleksi',
+    value: String(countStatus('berkas', 'wawancara', 'kesehatan')),
+    note: '',
+    icon: '◉',
+    color: 'sky',
+    badge: 'Proses seleksi'
+  },
+  {
+    title: 'Total Kandidat Diterima',
+    value: String(countStatus('diterima')),
+    note: `${countStatus('pending')} lamaran perlu verifikasi`,
+    icon: '✓',
+    color: 'orange'
+  }
+])
+
+// ===== GRAFIK PELAMAR MASUK =====
+const chartPeriod = ref<'Week' | 'Month' | 'Year'>('Week')
+
+const buckets = computed(() => {
+  const today = startOfDay(new Date())
+  const list: { label: string; start: Date; end: Date }[] = []
+
+  if (chartPeriod.value === 'Week') {
+    for (let i = 6; i >= 0; i--) {
+      const start = addDays(today, -i)
+      list.push({
+        label: start.toLocaleDateString('id-ID', { weekday: 'short' }),
+        start,
+        end: addDays(start, 1)
+      })
+    }
+  } else if (chartPeriod.value === 'Month') {
+    for (let i = 5; i >= 0; i--) {
+      const start = addDays(today, -(i * 5 + 4))
+      list.push({
+        label: start.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }),
+        start,
+        end: addDays(start, 5)
+      })
+    }
+  } else {
+    for (let i = 11; i >= 0; i--) {
+      const start = new Date(today.getFullYear(), today.getMonth() - i, 1)
+      list.push({
+        label: start.toLocaleDateString('id-ID', { month: 'short' }),
+        start,
+        end: new Date(start.getFullYear(), start.getMonth() + 1, 1)
+      })
+    }
+  }
+
+  return list
+})
+
+const chartLabels = computed(() => buckets.value.map(b => b.label))
+
+const chartValues = computed(() =>
+  buckets.value.map(
+    b => lamarans.value.filter(l => l.date && l.date >= b.start && l.date < b.end).length
+  )
+)
+
+const chartPoints = computed(() => {
+  const values = chartValues.value
+  const max = Math.max(1, ...values)
+  return values.map((v, i) => ({
+    x: values.length > 1 ? (i * 352) / (values.length - 1) : 176,
+    y: 105 - (v / max) * 95
+  }))
+})
+
+const linePoints = computed(() => chartPoints.value.map(pt => `${pt.x},${pt.y}`).join(' '))
+
+// ===== GRAFIK KATEGORI JURUSAN =====
+const categories = computed(() => {
+  const map = new Map<string, number>()
+  lamarans.value.forEach(l => map.set(l.jurusan, (map.get(l.jurusan) || 0) + 1))
+
+  const entries = [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6)
+  const max = Math.max(1, ...entries.map(e => e[1]))
+
+  return entries.map(([label, count]) => ({
+    label,
+    count,
+    value: Math.round((count / max) * 100),
+    active: count === max
+  }))
+})
+
+const activeIndex = computed(() => Math.max(0, categories.value.findIndex(c => c.active)))
+const peakCount = computed(() => categories.value[activeIndex.value]?.count ?? 0)
+const tooltipLeft = computed(
+  () => `calc(18px + (100% - 36px) * ${(activeIndex.value + 0.5) / Math.max(1, categories.value.length)})`
+)
+
+// ===== AKTIVITAS LOWONGAN (per bulan tahun ini) =====
+const activityBars = computed(() => {
+  const year = new Date().getFullYear()
+
+  const months = Array.from({ length: 12 }, (_, m) => ({
+    label: new Date(year, m, 1).toLocaleDateString('id-ID', { month: 'short' }),
+    lamaran: lamarans.value.filter(
+      l => l.date && l.date.getFullYear() === year && l.date.getMonth() === m
+    ).length,
+    lowongan: lowongans.value.filter(l => {
+      const d = parseDate(l.created_at)
+      return d && d.getFullYear() === year && d.getMonth() === m
+    }).length
+  }))
+
+  const max = Math.max(1, ...months.map(m => Math.max(m.lamaran, m.lowongan)))
+
+  return months.map(m => ({
+    label: m.label,
+    red: Math.round((m.lamaran / max) * 100),
+    dark: Math.round((m.lowongan / max) * 100),
+    title: `${m.label}: ${m.lamaran} lamaran, ${m.lowongan} lowongan baru`
+  }))
+})
+
+// ===== TABEL LOWONGAN TERBARU =====
+const lowonganLabel: Record<StatusLowongan, string> = {
+  draft: 'Draft',
+  dibuka: 'Dibuka',
+  ditutup: 'Ditutup'
+}
+
+const jobRows = computed(() =>
+  [...lowongans.value]
+    .sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''))
+    .slice(0, 5)
+    .map(l => ({
+      id: l.id,
+      position: l.judul,
+      placement: l.lokasi || '-',
+      date: formatTanggal(l.batas_lamaran),
+      status: l.status,
+      statusLabel: lowonganLabel[l.status] ?? l.status
+    }))
+)
+
+// ===== TABEL LAMARAN MASUK TERBARU =====
+const lamaranLabel: Record<StatusLamaran, string> = {
+  pending: 'Pending',
+  berkas: 'Seleksi Berkas',
+  wawancara: 'Wawancara',
+  kesehatan: 'Tes Kesehatan',
+  diterima: 'Diterima',
+  ditolak: 'Ditolak'
+}
+
+const applicants = computed(() =>
+  [...lamarans.value]
+    .sort((a, b) => (b.date?.getTime() ?? 0) - (a.date?.getTime() ?? 0))
+    .slice(0, 5)
+    .map(l => ({
+      id: l.id,
+      name: l.nama,
+      position: l.posisi,
+      placement: l.penempatan,
+      status: l.status,
+      statusLabel: lamaranLabel[l.status]
+    }))
+)
+
+// ===== STATUS SELEKSI =====
+const statusKeys: StatusLamaran[] = ['pending', 'berkas', 'wawancara', 'kesehatan', 'diterima', 'ditolak']
+const statusLabels = statusKeys.map(k => lamaranLabel[k])
+const statusCounts = computed(() => statusKeys.map(k => countStatus(k)))
+const statusBars = computed(() => {
+  const max = Math.max(1, ...statusCounts.value)
+  return statusCounts.value.map(c => Math.round((c / max) * 100))
+})
 </script>
 
 <template>
@@ -49,7 +344,7 @@ const statusLabels = ['Pending', 'Seleksi Berkas', 'Wawancara', 'Tes Kesehatan',
   <section class="welcome-banner">
     <div class="welcome-content">
       <small>Selamat datang,</small>
-      <h1>Agnes Monica</h1>
+      <h1>{{ namaPerusahaan }}</h1>
       <p>
         Kelola lowongan pekerjaan dan pantau seleksi kandidat pelamar
         <br />
@@ -122,18 +417,18 @@ const statusLabels = ['Pending', 'Seleksi Berkas', 'Wawancara', 'Tes Kesehatan',
             <polyline :points="linePoints" class="line-path" />
 
             <circle
-              v-for="(value, index) in lineValues"
+              v-for="(pt, index) in chartPoints"
               :key="index"
-              :cx="index * 22"
-              :cy="110 - value"
+              :cx="pt.x"
+              :cy="pt.y"
               r="2.2"
               class="line-dot"
             />
           </svg>
 
           <div class="month-labels">
-            <span v-for="month in months" :key="month">
-              {{ month }}
+            <span v-for="label in chartLabels" :key="label">
+              {{ label }}
             </span>
           </div>
         </div>
@@ -146,7 +441,9 @@ const statusLabels = ['Pending', 'Seleksi Berkas', 'Wawancara', 'Tes Kesehatan',
           <button class="mini-button">•••</button>
         </div>
 
-        <div class="category-bars">
+        <p v-if="!categories.length" class="empty-note">Belum ada data pelamar.</p>
+
+        <div v-if="categories.length" class="category-bars">
           <div
             v-for="category in categories"
             :key="category.label"
@@ -164,7 +461,7 @@ const statusLabels = ['Pending', 'Seleksi Berkas', 'Wawancara', 'Tes Kesehatan',
           </div>
         </div>
 
-        <div class="chart-tooltip">243K</div>
+        <div v-if="categories.length" class="chart-tooltip" :style="{ left: tooltipLeft }">{{ peakCount }}</div>
       </article>
     </div>
 
@@ -176,9 +473,8 @@ const statusLabels = ['Pending', 'Seleksi Berkas', 'Wawancara', 'Tes Kesehatan',
           <h2>Aktivitas Lowongan</h2>
 
           <div class="legend">
-            <span class="legend-red">• Staff Administrasi</span>
-            <span class="legend-gray">• Operator Produksi</span>
-            <span class="legend-dark">• Operator Mesin</span>
+            <span class="legend-red">• Lamaran Masuk</span>
+            <span class="legend-dark">• Lowongan Baru</span>
           </div>
 
           <button class="mini-button">•••</button>
@@ -188,7 +484,7 @@ const statusLabels = ['Pending', 'Seleksi Berkas', 'Wawancara', 'Tes Kesehatan',
           <div
             v-for="(bar, index) in activityBars"
             :key="index"
-            class="activity-bar"
+            class="activity-bar" :title="bar.title"
           >
             <div class="bar-dark" :style="{ height: `${bar.dark}%` }"></div>
             <div class="bar-red" :style="{ height: `${bar.red}%` }"></div>
@@ -196,11 +492,8 @@ const statusLabels = ['Pending', 'Seleksi Berkas', 'Wawancara', 'Tes Kesehatan',
         </div>
 
         <div class="month-labels months-12">
-          <span
-            v-for="month in ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']"
-            :key="month"
-          >
-            {{ month }}
+          <span v-for="bar in activityBars" :key="bar.label">
+            {{ bar.label }}
           </span>
         </div>
       </article>
@@ -210,7 +503,7 @@ const statusLabels = ['Pending', 'Seleksi Berkas', 'Wawancara', 'Tes Kesehatan',
         <div class="panel-heading">
           <div class="heading-with-icon">
             <span class="heading-icon">▣</span>
-            <h2>Draft Lowongan</h2>
+            <h2>Lowongan Terbaru</h2>
           </div>
 
           <button class="link-button">Lihat Semua →</button>
@@ -222,21 +515,27 @@ const statusLabels = ['Pending', 'Seleksi Berkas', 'Wawancara', 'Tes Kesehatan',
               <tr>
                 <th>Posisi</th>
                 <th>Penempatan</th>
-                <th>Tanggal</th>
+                <th>Batas Lamaran</th>
                 <th>Status</th>
               </tr>
             </thead>
 
             <tbody>
-              <tr v-for="job in jobRows" :key="job.position">
+              <tr v-for="job in jobRows" :key="job.id">
                 <td>{{ job.position }}</td>
                 <td>{{ job.placement }}</td>
                 <td>{{ job.date }}</td>
                 <td>
-                  <span class="status-pill" :class="job.status.toLowerCase()">
-                    {{ job.status }}
+                  <span class="status-pill" :class="job.status">
+                    {{ job.statusLabel }}
                   </span>
                 </td>
+              </tr>
+              <tr v-if="isLoading">
+                <td colspan="4">Memuat lowongan...</td>
+              </tr>
+              <tr v-else-if="jobRows.length === 0">
+                <td colspan="4">Belum ada lowongan.</td>
               </tr>
             </tbody>
           </table>
@@ -265,18 +564,21 @@ const statusLabels = ['Pending', 'Seleksi Berkas', 'Wawancara', 'Tes Kesehatan',
             </thead>
 
             <tbody>
-              <tr v-for="applicant in applicants" :key="applicant.name">
+              <tr v-for="(applicant, idx) in applicants" :key="applicant.id ?? idx">
                 <td>{{ applicant.name }}</td>
                 <td>{{ applicant.position }}</td>
                 <td>{{ applicant.placement }}</td>
                 <td>
-                  <span
-                    class="status-pill"
-                    :class="applicant.status.toLowerCase()"
-                  >
-                    {{ applicant.status }}
+                  <span class="status-pill" :class="applicant.status">
+                    {{ applicant.statusLabel }}
                   </span>
                 </td>
+              </tr>
+              <tr v-if="isLoading">
+                <td colspan="4">Memuat lamaran...</td>
+              </tr>
+              <tr v-else-if="applicants.length === 0">
+                <td colspan="4">Belum ada lamaran masuk.</td>
               </tr>
             </tbody>
           </table>
@@ -295,6 +597,7 @@ const statusLabels = ['Pending', 'Seleksi Berkas', 'Wawancara', 'Tes Kesehatan',
             v-for="(value, index) in statusBars"
             :key="statusLabels[index]"
             class="status-column"
+            :title="`${statusCounts[index]} lamaran`"
           >
             <div class="status-bar-wrap">
               <div
@@ -785,14 +1088,21 @@ section.content {
   border-radius: 999px;
 }
 
-.status-pill.open {
+.status-pill.open,
+.status-pill.dibuka {
   color: #15803d;
   background: #dcfce7;
 }
 
-.status-pill.closed {
+.status-pill.closed,
+.status-pill.ditutup {
   color: #475569;
   background: #e5e9f0;
+}
+
+.status-pill.draft {
+  color: #b45309;
+  background: #fef3c7;
 }
 
 .status-pill.unverified {
@@ -803,6 +1113,40 @@ section.content {
 .status-pill.review {
   color: #2563eb;
   background: #e0e9ff;
+}
+
+.status-pill.pending {
+  color: #b45309;
+  background: #fef3c7;
+}
+
+.status-pill.berkas,
+.status-pill.wawancara,
+.status-pill.kesehatan {
+  color: #2563eb;
+  background: #e0e9ff;
+}
+
+.status-pill.diterima {
+  color: #15803d;
+  background: #dcfce7;
+}
+
+.status-pill.ditolak {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+
+.empty-note {
+  margin: 0;
+  padding: 40px 0;
+  font-size: 10px;
+  text-align: center;
+  color: #94a3b8;
+}
+
+.activity-chart-bars {
+  gap: 8px;
 }
 
 /* STATUS SELEKSI */

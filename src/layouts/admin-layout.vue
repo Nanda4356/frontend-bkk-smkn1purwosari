@@ -3,11 +3,11 @@ import Api from "../api/index.ts";
 import { ref } from "vue";
 import { RouterLink, RouterView, useRouter } from "vue-router";
 import logoImg from "../assets/images/logo bkk.png";
-import avatarImg from "../assets/images/admin bkk.jpg";
 
 const router = useRouter();
 const open = ref(false);
 const logoutModal = ref(false);
+const loggingOut = ref(false);
 
 const menu = [
   {
@@ -53,17 +53,19 @@ function keluar() {
 }
 
 async function konfirmasiKeluar() {
+  if (loggingOut.value) return;
+  loggingOut.value = true;
+
   try {
     await Api.post("/logout");
-
-    localStorage.removeItem("token");
-    localStorage.removeItem("user");
-
-    logoutModal.value = false;
-
-    router.push("/login");
   } catch (error) {
     console.error("Logout gagal:", error.response?.data || error.message);
+  } finally {
+    localStorage.removeItem("token");
+    localStorage.removeItem("user");
+    loggingOut.value = false;
+    logoutModal.value = false;
+    router.push("/login");
   }
 }
 </script>
@@ -85,88 +87,89 @@ async function konfirmasiKeluar() {
       <nav class="nav">
         <div v-for="g in menu" :key="g.title" class="group">
           <p class="group__title">{{ g.title }}</p>
-          <RouterLink v-for="item in g.items" :key="item.label" v-bind="linkProps(item)" class="link"
-            @click="open = false">
+          <RouterLink
+            v-for="item in g.items"
+            :key="item.label"
+            v-bind="linkProps(item)"
+            class="link"
+            @click="open = false"
+          >
             <i class="bi" :class="item.icon"></i>
-            {{ item.label }}
+            <span>{{ item.label }}</span>
           </RouterLink>
         </div>
       </nav>
 
       <button type="button" class="logout" @click="keluar">
         <i class="bi bi-box-arrow-left"></i>
-        Keluar
+        <span>Keluar</span>
       </button>
     </aside>
 
     <!-- Area konten -->
     <div class="body">
       <header class="topbar">
-        <button type="button" class="burger" aria-label="Menu" @click="open = !open">
+        <button
+          type="button"
+          class="burger"
+          aria-label="Buka menu navigasi"
+          @click="open = !open"
+        >
           <i class="bi bi-list"></i>
         </button>
 
-        <label class="search">
-          <i class="bi bi-search"></i>
-          <input type="search" placeholder="Cari alumni, lowongan, mitra..." />
-        </label>
-
-        <div class="topbar__right">
-          <button type="button" class="icon-btn" aria-label="Pesan">
-            <i class="bi bi-envelope"></i>
-          </button>
-          <button type="button" class="icon-btn" aria-label="Notifikasi">
-            <i class="bi bi-bell"></i>
-            <span class="dot"></span>
-          </button>
-
-          <div class="profile">
-            <img :src="avatarImg" alt="Foto Admin" class="avatar" />
-            <div class="profile__text">
-              <strong>Davina Rosalia</strong>
-              <small>Admin BKK</small>
-            </div>
-          </div>
-
-          <!-- Pop-up Konfirmasi Keluar -->
-          <div v-if="logoutModal" class="modal-overlay" @click.self="logoutModal = false">
-            <div class="logout-modal">
-              <div class="logout-modal__icon">
-                <i class="bi bi-box-arrow-right"></i>
-              </div>
-
-              <h3>Keluar dari Akun?</h3>
-
-              <p>
-                Apakah kamu yakin ingin keluar dari halaman Admin BKK? Kamu
-                perlu login kembali untuk mengakses dashboard.
-              </p>
-
-              <div class="logout-modal__actions">
-                <button type="button" class="btn-batal" @click="logoutModal = false">
-                  Batal
-                </button>
-
-                <button type="button" class="btn-keluar" @click="konfirmasiKeluar">
-                  Ya, Keluar
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <RouterLink to="/" class="btn-beranda">
+          <i class="bi bi-house-door-fill"></i>
+          <span>Beranda</span>
+        </RouterLink>
       </header>
 
       <main class="content">
         <RouterView />
       </main>
     </div>
+
+    <!-- Pop-up Konfirmasi Keluar -->
+    <Teleport to="body">
+      <div
+        v-if="logoutModal"
+        class="modal-overlay"
+        @click.self="logoutModal = false"
+      >
+        <div class="logout-modal" role="dialog" aria-modal="true" aria-labelledby="logout-title">
+          <div class="logout-modal__icon">
+            <i class="bi bi-box-arrow-right"></i>
+          </div>
+          <h3 id="logout-title">Konfirmasi Keluar</h3>
+          <p>Apakah Anda yakin ingin keluar dari sesi panel admin BKK?</p>
+          <div class="logout-modal__actions">
+            <button
+              type="button"
+              class="btn-batal"
+              :disabled="loggingOut"
+              @click="logoutModal = false"
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              class="btn-keluar"
+              :disabled="loggingOut"
+              @click="konfirmasiKeluar"
+            >
+              {{ loggingOut ? "Memproses..." : "Ya, Keluar" }}
+            </button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
 .admin {
   display: grid;
-  grid-template-columns: 210px 1fr;
+  grid-template-columns: 236px minmax(0, 1fr);
   min-height: 100vh;
   background: #f6fbff;
   color: #0f172a;
@@ -179,22 +182,24 @@ async function konfirmasiKeluar() {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: #fff;
+  background: #ffffff;
   border-right: 1px solid #eef0f4;
-  padding: 16px 12px;
+  padding: 18px 14px;
   overflow-y: auto;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 0 0 16px;
+  gap: 10px;
+  padding: 2px 4px 18px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid #f1f5f9;
 }
 
 .brand img {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   object-fit: contain;
   flex-shrink: 0;
 }
@@ -203,22 +208,32 @@ async function konfirmasiKeluar() {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
+  min-width: 0;
 }
 
 .brand strong {
   display: block;
-  font-size: 11px;
-  line-height: 1.2;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.25;
   color: #0b2a6f;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .brand small {
-  font-size: 9px;
-  line-height: 1.2;
+  font-size: 11px;
+  line-height: 1.25;
   color: #64748b;
   white-space: nowrap;
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .group {
@@ -226,38 +241,43 @@ async function konfirmasiKeluar() {
 }
 
 .group__title {
-  font-size: 8.5px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: #94a3b8;
-  padding: 0 8px;
-  margin-bottom: 6px;
+  padding: 0 10px;
+  margin: 0 0 6px;
 }
 
 .link {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 500;
   color: #475569;
+  text-decoration: none;
   padding: 9px 10px;
+  margin-bottom: 2px;
   border-radius: 8px;
   transition:
-    background 0.15s,
-    color 0.15s;
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .link i {
-  font-size: 13px;
+  font-size: 14px;
+  flex-shrink: 0;
 }
 
 .link:hover {
   background: #f1f5f9;
+  color: #0f172a;
 }
 
 .link.is-active {
-  background: #eaf1fe;
+  background: rgba(37, 99, 235, 0.1);
   color: #1d4ed8;
   font-weight: 600;
 }
@@ -265,141 +285,98 @@ async function konfirmasiKeluar() {
 .logout {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 8px;
   margin-top: auto;
+  width: 100%;
   font-family: inherit;
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 12.5px;
+  font-weight: 600;
   color: #dc2626;
   background: #fef2f2;
-  border: 0;
+  border: 1px solid #fee2e2;
   border-radius: 8px;
-  padding: 10px;
+  padding: 10px 12px;
   cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .logout:hover {
   background: #fee2e2;
+  color: #b91c1c;
 }
 
-/* ---------- Topbar ---------- */
+/* ---------- Topbar & Konten ---------- */
 .body {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
 }
 
 .topbar {
-  position: sticky;
-  top: 0;
-  z-index: 10;
+  background: #f6fbff;
   display: flex;
   align-items: center;
-  gap: 14px;
-  background: #fff;
-  border-bottom: 1px solid #eef0f4;
-  padding: 10px 22px;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 40px 35px 0 0;
 }
 
 .burger {
   display: none;
-  background: none;
-  border: 0;
-  font-size: 22px;
+  align-items: center;
+  justify-content: center;
+  margin-right: auto;
+  width: 36px;
+  height: 36px;
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(37, 99, 235, 0.2);
+  border-radius: 8px;
+  color: #1d4ed8;
+  font-size: 20px;
   cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
 }
 
-.search {
-  display: flex;
+.burger:hover {
+  background: rgba(37, 99, 235, 0.16);
+  border-color: rgba(37, 99, 235, 0.35);
+}
+
+.btn-beranda {
+  display: inline-flex;
   align-items: center;
   gap: 8px;
-  width: 280px;
-  max-width: 100%;
-  background: #f5f7fb;
-  border: 1px solid #e8ecf2;
+  padding: 8px 15px;
   border-radius: 8px;
-  padding: 0 12px;
-  color: #94a3b8;
+  background: rgba(37, 99, 235, 0.1);
+  border: 1px solid rgba(37, 99, 235, 0.22);
+  color: #1d4ed8;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 600;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
 }
 
-.search input {
+.btn-beranda:hover {
+  background: rgba(37, 99, 235, 0.18);
+  border-color: rgba(37, 99, 235, 0.38);
+  color: #1e40af;
+}
+
+.btn-beranda:active {
+  background: rgba(37, 99, 235, 0.24);
+}
+
+.content {
   flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  font-family: inherit;
-  font-size: 11px;
-  padding: 9px 0;
-}
-
-.topbar__right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: auto;
-}
-
-.icon-btn {
-  position: relative;
-  width: 32px;
-  height: 32px;
-  display: grid;
-  place-items: center;
-  background: #fff;
-  border: 1px solid #e8ecf2;
-  border-radius: 8px;
-  color: #475569;
-  cursor: pointer;
-}
-
-.dot {
-  position: absolute;
-  top: 6px;
-  right: 7px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #ef4444;
-}
-
-.profile {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-left: 6px;
-}
-
-.avatar {
-  width: 34px;
-  height: 34px;
-  object-fit: cover;
-  object-position: center;
-  border-radius: 50%;
-  flex-shrink: 0;
-  border: 1px solid #e2e8f0;
-}
-
-.profile__text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.profile__text strong {
-  font-size: 10.5px;
-  line-height: 1.2;
-}
-
-.profile__text small {
-  font-size: 9px;
-  line-height: 1.2;
-  color: #64748b;
-}
-
-.content {
-  padding: 22px;
-}
-
-.content {
   padding: 22px;
 }
 
@@ -412,14 +389,16 @@ async function konfirmasiKeluar() {
   .side {
     position: fixed;
     z-index: 30;
+    top: 0;
     left: 0;
-    width: 230px;
+    width: 248px;
     transform: translateX(-100%);
-    transition: transform 0.25s;
+    transition: transform 0.25s ease;
   }
 
   .side.open {
     transform: translateX(0);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14);
   }
 
   .backdrop {
@@ -430,11 +409,15 @@ async function konfirmasiKeluar() {
   }
 
   .burger {
-    display: block;
+    display: inline-flex;
   }
 
-  .profile__text {
-    display: none;
+  .topbar {
+    padding: 14px 16px;
+  }
+
+  .content {
+    padding: 16px;
   }
 }
 
@@ -455,7 +438,7 @@ async function konfirmasiKeluar() {
   max-width: 370px;
   padding: 28px 24px 22px;
   text-align: center;
-  background: #fff;
+  background: #ffffff;
   border-radius: 16px;
   box-shadow: 0 15px 40px rgba(15, 23, 42, 0.16);
 }
@@ -467,13 +450,13 @@ async function konfirmasiKeluar() {
   place-items: center;
   margin: 0 auto 16px;
   border-radius: 50%;
-  background: #eff6ff;
+  background: rgba(37, 99, 235, 0.12);
   color: #2563eb;
   font-size: 23px;
 }
 
 .logout-modal h3 {
-  margin: 0 0 9px;
+  margin: 0 0 8px;
   font-size: 17px;
   font-weight: 700;
   color: #0f172a;
@@ -481,8 +464,8 @@ async function konfirmasiKeluar() {
 
 .logout-modal p {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.7;
+  font-size: 12.5px;
+  line-height: 1.65;
   color: #64748b;
 }
 
@@ -490,7 +473,7 @@ async function konfirmasiKeluar() {
   display: flex;
   justify-content: center;
   gap: 10px;
-  margin-top: 24px;
+  margin-top: 22px;
 }
 
 .logout-modal__actions button {
@@ -498,29 +481,36 @@ async function konfirmasiKeluar() {
   padding: 10px 14px;
   border-radius: 8px;
   font-family: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: 0.2s;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.logout-modal__actions button:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
 }
 
 .btn-batal {
   color: #475569;
-  background: #fff;
+  background: #ffffff;
   border: 1px solid #e2e8f0;
 }
 
-.btn-batal:hover {
+.btn-batal:hover:not(:disabled) {
   background: #f8fafc;
 }
 
 .btn-keluar {
-  color: #fff;
+  color: #ffffff;
   background: #2563eb;
   border: 1px solid #2563eb;
 }
 
-.btn-keluar:hover {
+.btn-keluar:hover:not(:disabled) {
   background: #1d4ed8;
 }
 </style>

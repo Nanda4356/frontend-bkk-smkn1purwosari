@@ -1,11 +1,42 @@
-```vue
-<script setup>
+<script setup lang="ts">
 import { ref, reactive, watch, onMounted } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { daftarLowongan } from '../../data-detail-lowongan/lowongan.js'
+import Api from '../../api'
 
 const route = useRoute()
 const router = useRouter()
+
+/* ---------- tipe data dari API ---------- */
+type TipeLowongan = 'penuh_waktu' | 'paruh_waktu' | 'magang' | 'kontrak'
+type StatusLowongan = 'draft' | 'dibuka' | 'ditutup'
+
+// Sesuaikan nama field perusahaan dengan kolom/resource Laravel kamu
+interface PerusahaanApi {
+  id?: number
+  nama?: string
+  logo?: string | null
+  banner?: string | null
+  bidang?: string | null
+  jumlah_pekerja?: string | number | null
+  deskripsi?: string | null
+}
+
+interface LowonganApi {
+  id: number
+  perusahaan_id?: number | null
+  perusahaan?: PerusahaanApi | null
+  judul: string
+  deskripsi: string
+  persyaratan?: string | null
+  lokasi?: string | null
+  tipe: TipeLowongan
+  gaji_min?: number | null
+  gaji_maks?: number | null
+  kuota?: number | null
+  batas_lamaran: string
+  status: StatusLowongan
+  sudah_daftar?: boolean
+}
 
 /* ---------- gambar & fallback ---------- */
 const gambarGagal = reactive({
@@ -13,20 +44,14 @@ const gambarGagal = reactive({
   logo: false,
 })
 
-const asetUrl = (namaFile) => {
+const asetUrl = (namaFile?: string | null) => {
   if (!namaFile) return ''
 
-  if (
-    /^(https?:)?\/\//.test(namaFile) ||
-    namaFile.startsWith('/')
-  ) {
+  if (/^(https?:)?\/\//.test(namaFile) || namaFile.startsWith('/')) {
     return namaFile
   }
 
-  return new URL(
-    `../../assets/images/${namaFile}`,
-    import.meta.url,
-  ).href
+  return new URL(`../../assets/images/${namaFile}`, import.meta.url).href
 }
 
 function inisialPerusahaan(nama = '') {
@@ -40,54 +65,96 @@ function inisialPerusahaan(nama = '') {
     .toUpperCase()
 }
 
-/* ---------- data detail lowongan ---------- */
-const lowongan = ref(null)
+/* ---------- helper format ---------- */
+const labelTipe: Record<TipeLowongan, string> = {
+  penuh_waktu: 'Penuh Waktu',
+  paruh_waktu: 'Paruh Waktu',
+  magang: 'Magang',
+  kontrak: 'Kontrak',
+}
 
-function muatDetailLowongan() {
+const rupiah = (angka: number) =>
+  new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(angka)
+
+function formatGaji(min?: number | null, maks?: number | null) {
+  if (min && maks) return `${rupiah(min)} - ${rupiah(maks)}`
+  if (min) return `Mulai ${rupiah(min)}`
+  if (maks) return `Hingga ${rupiah(maks)}`
+  return 'Informasi gaji dapat dilihat saat proses rekrutmen'
+}
+
+// persyaratan di DB berupa teks; pecah per baris jadi daftar
+function pecahPersyaratan(teks?: string | null): string[] {
+  if (!teks) return []
+  return teks
+    .split(/\r?\n/)
+    .map((baris) => baris.replace(/^\s*[-•*\d.)]+\s*/, '').trim())
+    .filter(Boolean)
+}
+
+/* ---------- data detail lowongan ---------- */
+const lowongan = ref<any>(null)
+const loading = ref(false)
+const mengirim = ref(false)
+const errorMessage = ref('')
+
+async function muatDetailLowongan() {
   gambarGagal.banner = false
   gambarGagal.logo = false
+  errorMessage.value = ''
+  loading.value = true
 
-  const data = daftarLowongan.find(
-    (item) => String(item.id) === String(route.params.id),
-  )
+  try {
+    const response = await Api.get(`/lowongan/${route.params.id}`)
+    const data: LowonganApi = response.data.data || response.data
+    const p = data.perusahaan
+    const namaPerusahaan = p?.nama || 'Perusahaan'
 
-  if (!data) {
+    lowongan.value = {
+      id: data.id,
+      judul: data.judul,
+      tahap: data.status.toUpperCase(),
+      tipe_pekerjaan: labelTipe[data.tipe] ?? data.tipe,
+      lokasi: data.lokasi || '-',
+      sistem_bekerja: 'Bekerja dari Kantor',
+      gaji: formatGaji(data.gaji_min, data.gaji_maks),
+      sudah_daftar: data.sudah_daftar ?? false,
+      kuota: data.kuota ?? null,
+      batas_lamaran: data.batas_lamaran,
+
+      deskripsi: data.deskripsi,
+      persyaratan: pecahPersyaratan(data.persyaratan),
+
+      perusahaan: {
+        nama_singkat: namaPerusahaan,
+        nama_lengkap: namaPerusahaan,
+        banner: p?.banner || '',
+        logo: p?.logo || '',
+        rating: '-',
+        bidang: p?.bidang || '-',
+        jumlah_pekerja: p?.jumlah_pekerja ?? 'Informasi belum tersedia',
+        deskripsi:
+          p?.deskripsi ||
+          `Informasi mengenai ${namaPerusahaan} akan diperbarui oleh BKK.`,
+      },
+    }
+  } catch (error: any) {
+    console.error('Error fetching detail lowongan:', error)
     lowongan.value = null
-    return
-  }
-
-  lowongan.value = {
-    id: data.id,
-    judul: data.title,
-    tahap: 'INTERVIEW',
-    tipe_pekerjaan: 'Penuh Waktu',
-    lokasi: data.location,
-    sistem_bekerja: 'Bekerja dari Kantor',
-    gaji: 'Informasi gaji dapat dilihat saat proses rekrutmen',
-    sudah_daftar: false,
-
-    deskripsi: `Lowongan ${data.title} di ${data.company}. Posisi ini terbuka bagi kandidat yang memenuhi persyaratan dan kualifikasi yang ditentukan perusahaan.`,
-
-    persyaratan: [
-      'Memiliki motivasi kerja yang tinggi',
-      'Mampu bekerja secara individu maupun tim',
-      'Bersedia mengikuti proses seleksi',
-      'Memiliki tanggung jawab terhadap pekerjaan',
-    ],
-
-    perusahaan: {
-      nama_singkat: data.company,
-      nama_lengkap: data.company,
-      banner: '',
-      logo: data.logo,
-      rating: '-',
-      bidang: data.kategori,
-      jumlah_pekerja: 'Informasi belum tersedia',
-      deskripsi: `Informasi mengenai ${data.company} akan diperbarui oleh BKK.`,
-    },
+    errorMessage.value =
+      error?.response?.status === 404
+        ? 'Lowongan tidak ditemukan.'
+        : 'Gagal memuat data lowongan. Coba lagi.'
+  } finally {
+    loading.value = false
   }
 }
 
+// jalan saat pertama dibuka dan tiap :id berubah
 watch(
   () => route.params.id,
   () => {
@@ -97,15 +164,20 @@ watch(
 )
 
 /* ---------- pendaftaran ---------- */
-function keFormPendaftaran() {
-  if (!lowongan.value || lowongan.value.sudah_daftar) return
+async function keFormPendaftaran() {
+  if (!lowongan.value || lowongan.value.sudah_daftar || mengirim.value) return
 
-  router.push({
-    name: 'pendaftaran-lamaran',
-    params: {
-      id: lowongan.value.id,
-    },
-  })
+  mengirim.value = true
+  try {
+    await router.push({
+      name: 'pendaftaran-lamaran',
+      params: {
+        id: lowongan.value.id,
+      },
+    })
+  } finally {
+    mengirim.value = false
+  }
 }
 
 /* ---------- saat halaman dibuka ---------- */
@@ -119,7 +191,7 @@ onMounted(() => {
     <!-- Konten Detail Lowongan -->
     <main class="wadah">
       <div class="nav-atas">
-        <RouterLink to="/" class="kembali">
+        <RouterLink to="/lowongan" class="kembali">
           <svg
             width="13"
             height="13"
@@ -137,7 +209,18 @@ onMounted(() => {
         </RouterLink>
       </div>
 
-      <article v-if="lowongan" class="kartu-detail">
+      <!-- Status memuat / error -->
+      <p v-if="loading" style="text-align: center; padding: 40px 0">
+        Memuat data lowongan...
+      </p>
+      <p
+        v-else-if="errorMessage"
+        style="text-align: center; padding: 40px 0"
+      >
+        {{ errorMessage }}
+      </p>
+
+      <article v-if="lowongan && !loading" class="kartu-detail">
         <!-- Banner Gedung -->
         <div class="banner">
           <img
@@ -206,24 +289,14 @@ onMounted(() => {
               <div class="perusahaan-identitas">
                 <div class="logo-perusahaan">
                   <img
-                    v-if="
-                      lowongan.perusahaan.logo &&
-                      !gambarGagal.logo
-                    "
+                    v-if="lowongan.perusahaan.logo && !gambarGagal.logo"
                     :src="asetUrl(lowongan.perusahaan.logo)"
                     :alt="`Logo ${lowongan.perusahaan.nama_lengkap}`"
                     @error="gambarGagal.logo = true"
                   />
 
-                  <span
-                    v-else
-                    class="logo-perusahaan__inisial"
-                  >
-                    {{
-                      inisialPerusahaan(
-                        lowongan.perusahaan.nama_lengkap,
-                      )
-                    }}
+                  <span v-else class="logo-perusahaan__inisial">
+                    {{ inisialPerusahaan(lowongan.perusahaan.nama_lengkap) }}
                   </span>
                 </div>
 
@@ -271,16 +344,10 @@ onMounted(() => {
                     stroke-linecap="round"
                     stroke-linejoin="round"
                   >
-                    <path
-                      d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"
-                    />
+                    <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
                     <circle cx="9" cy="7" r="4" />
-                    <path
-                      d="M23 21v-2a4 4 0 0 0-3-3.87"
-                    />
-                    <path
-                      d="M16 3.13a4 4 0 0 1 0 7.75"
-                    />
+                    <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
                   </svg>
 
                   <span>
@@ -315,10 +382,7 @@ onMounted(() => {
               </div>
 
               <ul class="daftar-syarat">
-                <li
-                  v-for="(syarat, idx) in lowongan.persyaratan"
-                  :key="idx"
-                >
+                <li v-for="(syarat, idx) in lowongan.persyaratan" :key="idx">
                   <span class="cek-ikon">✓</span>
                   <span>{{ syarat }}</span>
                 </li>
@@ -329,23 +393,15 @@ onMounted(() => {
               <button
                 type="button"
                 class="tombol-utama"
-                :class="{
-                  'is-terdaftar': lowongan.sudah_daftar,
-                }"
-                :disabled="
-                  lowongan.sudah_daftar || mengirim
-                "
+                :class="{ 'is-terdaftar': lowongan.sudah_daftar }"
+                :disabled="lowongan.sudah_daftar || mengirim"
                 @click="keFormPendaftaran"
               >
-                <template
-                  v-if="lowongan.sudah_daftar"
-                >
+                <template v-if="lowongan.sudah_daftar">
                   ✓ Sudah Mendaftar
                 </template>
 
-                <template
-                  v-else-if="mengirim"
-                >
+                <template v-else-if="mengirim">
                   Mengirim...
                 </template>
 

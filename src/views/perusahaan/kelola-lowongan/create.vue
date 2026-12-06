@@ -5,7 +5,7 @@ interface JobForm {
   position: string
   qualification: string
   company: string
-  deadline: string
+  deadline: string // YYYY-MM-DD
   status: 'Tersedia' | 'Ditutup'
   description: string
   location: string
@@ -17,6 +17,7 @@ const emit = defineEmits<{
   (e: 'batal'): void
 }>()
 
+// company dikosongkan: perusahaan ditentukan backend dari akun yang login
 const form = ref<JobForm>({
   position: '',
   qualification: '',
@@ -36,10 +37,10 @@ function simpan() {
   if (
     !form.value.position.trim() ||
     !form.value.qualification.trim() ||
-    !form.value.company.trim() ||
+    !form.value.description.trim() ||
     !form.value.deadline
   ) {
-    alert('Mohon lengkapi posisi, perusahaan, jurusan, dan batas lamaran.')
+    alert('Mohon lengkapi posisi, jurusan, deskripsi, dan batas lamaran.')
     return
   }
 
@@ -65,42 +66,37 @@ function simpan() {
         <div class="m-body">
           <div class="form-grid">
             <label>
-              Posisi Lowongan <span></span>
+              <span class="lbl">Posisi Lowongan <b class="req">*</b></span>
               <input v-model="form.position" placeholder="Contoh: Frontend Developer" required />
             </label>
 
             <label>
-              Perusahaan 
-              <input v-model="form.company" placeholder="Nama perusahaan" required />
-            </label>
-
-            <label>
-              Kualifikasi Jurusan 
+              <span class="lbl">Kualifikasi Jurusan <b class="req">*</b></span>
               <input v-model="form.qualification" placeholder="Contoh: Rekayasa Perangkat Lunak" required />
             </label>
 
             <label>
-              Batas Lamaran 
+              <span class="lbl">Batas Lamaran <b class="req">*</b></span>
               <input v-model="form.deadline" type="date" required />
             </label>
 
             <label>
-              Lokasi
+              <span class="lbl">Lokasi</span>
               <input v-model="form.location" placeholder="Lokasi kerja" />
             </label>
 
             <label>
-              Tipe Pekerjaan
+              <span class="lbl">Tipe Pekerjaan</span>
               <select v-model="form.type">
                 <option>Full Time</option>
                 <option>Part Time</option>
                 <option>Internship</option>
-                <option>Freelance</option>
+                <option>Contract</option>
               </select>
             </label>
 
             <label>
-              Status Lowongan
+              <span class="lbl">Status Lowongan</span>
               <select v-model="form.status">
                 <option value="Tersedia">Tersedia</option>
                 <option value="Ditutup">Ditutup</option>
@@ -108,8 +104,8 @@ function simpan() {
             </label>
 
             <label class="full-width">
-              Deskripsi Lowongan
-              <textarea v-model="form.description" rows="4" placeholder="Deskripsi pekerjaan..."></textarea>
+              <span class="lbl">Deskripsi Lowongan <b class="req">*</b></span>
+              <textarea v-model="form.description" rows="4" placeholder="Deskripsi pekerjaan..." required></textarea>
             </label>
           </div>
         </div>
@@ -307,6 +303,7 @@ function simpan() {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 14px;
+  align-items: start;
 }
 
 .form-grid label {
@@ -318,8 +315,9 @@ function simpan() {
   color: #334155;
 }
 
-.form-grid label span {
+.form-grid .req {
   color: #ef4444;
+  margin-left: 2px;
 }
 
 .form-grid input,

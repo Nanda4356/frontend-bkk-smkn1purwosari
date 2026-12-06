@@ -1,47 +1,120 @@
-<script setup>
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
-// Data contoh. Nanti ganti dengan data dari API Laravel (GET /api/lowongan)
-const jobs = [
-  {
-    id: 1,
-    title: 'Staff Administrasi',
-    company: 'PT Astra',
-    location: 'Jakarta',
-    deadline: '30 September 2026',
-    status: 'Tersedia',
-    logo: 'job 1 bkk.png',
-  },
-  {
-    id: 2,
-    title: 'Operator Produksi',
-    company: 'PT Indofood',
-    location: 'Jakarta Selatan',
-    deadline: '3 September 2026',
-    status: 'Tersedia',
-    logo: 'job 2 bkk.png',
-  },
-  {
-    id: 3,
-    title: 'Teknisi/ IT',
-    company: 'PT Telkom Indonesia',
-    location: 'Jakarta Selatan',
-    deadline: '10 September 2026',
-    status: 'Tersedia',
-    logo: 'job 3 bkk.png',
-  },
-  {
-    id: 4,
-    title: 'Quality Control',
-    company: 'PT Mayora Indah Tbk',
-    location: 'Jakarta Barat',
-    deadline: '25 November 2026',
-    status: 'Tersedia',
-    logo: 'job 4 bkk.png',
-  },
-]
+import Api from '../../api/index'
 
-// logo disimpan di src/assets/images/logos/
-const logoUrl = (name) => new URL(`../../assets/images/${name}`, import.meta.url).href
+type TipeLowongan = 'penuh_waktu' | 'paruh_waktu' | 'magang' | 'kontrak'
+type StatusLowongan = 'draft' | 'dibuka' | 'ditutup'
+
+interface Lowongan {
+  id: number
+  judul: string
+  deskripsi: string
+  persyaratan?: string | null
+  lokasi?: string | null
+  tipe: TipeLowongan
+  batas_lamaran: string
+  status: StatusLowongan
+  created_at?: string
+  perusahaan?: {
+    id?: number
+    nama?: string
+    nama_perusahaan?: string
+    logo?: string | null
+  }
+}
+
+interface Job {
+  id: number
+  title: string
+  company: string
+  location: string
+  deadline: string
+  status: string
+  logo: string | null
+}
+
+const jobs = ref<Job[]>([])
+const loading = ref(false)
+
+const fetchDataLowongan = async () => {
+  loading.value = true
+
+  try {
+    const response = await Api.get('/lowongan')
+    const data: Lowongan[] = response.data.data || response.data
+
+    jobs.value = data
+      .filter((lowongan) => lowongan.status === 'dibuka')
+      .slice(0, 4)
+      .map((lowongan) => ({
+        id: lowongan.id,
+        title: lowongan.judul,
+        company:
+          lowongan.perusahaan?.nama_perusahaan ||
+          lowongan.perusahaan?.nama ||
+          'Perusahaan',
+        location: lowongan.lokasi || 'Lokasi tidak dicantumkan',
+        deadline: formatTanggal(lowongan.batas_lamaran),
+        status: 'Tersedia',
+        logo: lowongan.perusahaan?.logo || null,
+      }))
+  } catch (error) {
+    console.error('Error fetching lowongan:', error)
+  } finally {
+    loading.value = false
+  }
+}
+
+const formatTanggal = (tanggal: string) => {
+  if (!tanggal) return '-'
+
+  return new Date(tanggal).toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })
+}
+
+const inisialPerusahaan = (nama: string) => {
+  if (!nama || nama === 'Perusahaan') return 'P'
+
+  return nama
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((kata) => kata.charAt(0).toUpperCase())
+    .join('')
+}
+
+const logoUrl = (logo: string | null) => {
+  if (!logo) return ''
+
+  if (
+    logo.startsWith('http://') ||
+    logo.startsWith('https://') ||
+    logo.startsWith('data:')
+  ) {
+    return logo
+  }
+
+  return `http://localhost:8000/storage/${logo.replace(/^\/?storage\//, '')}`
+}
+
+const handleLogoError = (event: Event) => {
+  const image = event.target as HTMLImageElement
+  image.style.display = 'none'
+
+  const placeholder = image.nextElementSibling as HTMLElement | null
+
+  if (placeholder) {
+    placeholder.style.display = 'flex'
+  }
+}
+
+onMounted(() => {
+  fetchDataLowongan()
+})
 </script>
 
 <template>
@@ -53,10 +126,31 @@ const logoUrl = (name) => new URL(`../../assets/images/${name}`, import.meta.url
         <p>Temukan peluang karier yang sesuai dengan kompetensi dan keahlianmu.</p>
       </header>
 
-      <div class="jobs__grid">
+      <div v-if="loading" class="jobs__empty">
+        Memuat lowongan kerja...
+      </div>
+
+      <div v-else-if="jobs.length === 0" class="jobs__empty">
+        Belum ada lowongan kerja tersedia.
+      </div>
+
+      <div v-else class="jobs__grid">
         <article v-for="j in jobs" :key="j.id" class="job">
           <div class="job__logo">
-            <img :src="logoUrl(j.logo)" :alt="`Logo ${j.company}`" />
+            <template v-if="j.logo">
+              <img
+                :src="logoUrl(j.logo)"
+                :alt="`Logo ${j.company}`"
+                @error="handleLogoError"
+              />
+            </template>
+
+            <div
+              class="job__logo-placeholder"
+              :style="{ display: j.logo ? 'none' : 'flex' }"
+            >
+              {{ inisialPerusahaan(j.company) }}
+            </div>
           </div>
 
           <div class="job__main">
@@ -65,6 +159,7 @@ const logoUrl = (name) => new URL(`../../assets/images/${name}`, import.meta.url
                 <h3>{{ j.title }}</h3>
                 <p class="job__company">{{ j.company }}</p>
               </div>
+
               <span class="job__status">{{ j.status }}</span>
             </div>
 
@@ -84,32 +179,49 @@ const logoUrl = (name) => new URL(`../../assets/images/${name}`, import.meta.url
                 Tutup {{ j.deadline }}
               </span>
 
-             <RouterLink :to="`/lowongan/${j.id}`" class="job__btn">
-  Lihat Detail
-  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-    <line x1="5" y1="12" x2="19" y2="12" />
-    <polyline points="12 5 19 12 12 19" />
-  </svg>
-</RouterLink>
+              <RouterLink :to="`/lowongan/${j.id}`" class="job__btn">
+                Lihat Detail
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="5" y1="12" x2="19" y2="12" />
+                  <polyline points="12 5 19 12 12 19" />
+                </svg>
+              </RouterLink>
             </div>
           </div>
         </article>
       </div>
 
       <div class="jobs__more">
-     <RouterLink to="/lowongan" class="jobs__all">
-  Lihat Semua Lowongan
-  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-    <line x1="5" y1="12" x2="19" y2="12" />
-    <polyline points="12 5 19 12 12 19" />
-  </svg>
-</RouterLink>
+        <RouterLink to="/lowongan" class="jobs__all">
+          Lihat Semua Lowongan
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="5" y1="12" x2="19" y2="12" />
+            <polyline points="12 5 19 12 12 19" />
+          </svg>
+        </RouterLink>
       </div>
     </div>
   </section>
 </template>
 
+
+
 <style scoped>
+.job__logo-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  background: #eef2ff;
+  color: #3346a8;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
 .jobs {
   background: #f5f9ff;
   padding: 56px 0 64px;

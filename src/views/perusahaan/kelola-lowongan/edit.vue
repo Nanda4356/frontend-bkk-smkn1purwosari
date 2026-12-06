@@ -5,7 +5,7 @@ interface JobForm {
   position: string
   qualification: string
   company: string
-  deadline: string
+  deadline: string // YYYY-MM-DD
   status: 'Tersedia' | 'Ditutup'
   description: string
   location: string
@@ -21,7 +21,15 @@ const emit = defineEmits<{
   (e: 'batal'): void
 }>()
 
-const form = ref<JobForm>({ ...props.awal })
+// '-' dari petakan() berarti kosong, jangan ikut tersimpan ke database
+const bersih = (teks: string) => (teks === '-' ? '' : teks)
+
+const form = ref<JobForm>({
+  ...props.awal,
+  qualification: bersih(props.awal.qualification),
+  location: bersih(props.awal.location),
+  description: bersih(props.awal.description),
+})
 
 function batal() {
   emit('batal')
@@ -31,10 +39,9 @@ function simpan() {
   if (
     !form.value.position.trim() ||
     !form.value.qualification.trim() ||
-    !form.value.company.trim() ||
     !form.value.deadline
   ) {
-    alert('Mohon lengkapi posisi, perusahaan, jurusan, dan batas lamaran.')
+    alert('Mohon lengkapi posisi, jurusan, dan batas lamaran.')
     return
   }
 
@@ -60,13 +67,13 @@ function simpan() {
         <div class="m-body">
           <div class="form-grid">
             <label>
-              Posisi Lowongan 
+              Posisi Lowongan
               <input v-model="form.position" placeholder="Contoh: Frontend Developer" required />
             </label>
 
             <label>
-              Perusahaan 
-              <input v-model="form.company" placeholder="Nama perusahaan" required />
+              Perusahaan
+              <input v-model="form.company" readonly title="Perusahaan ditentukan dari akun yang login" />
             </label>
 
             <label>
@@ -90,7 +97,7 @@ function simpan() {
                 <option>Full Time</option>
                 <option>Part Time</option>
                 <option>Internship</option>
-                <option>Freelance</option>
+                <option>Contract</option>
               </select>
             </label>
 
@@ -119,7 +126,6 @@ function simpan() {
     </div>
   </div>
 </template>
-
 <style scoped>
 /* ===== tombol ===== */
 

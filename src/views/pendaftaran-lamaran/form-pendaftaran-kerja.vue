@@ -1,15 +1,14 @@
+
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, watch, onBeforeUnmount } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { daftarLowongan } from '../../data-detail-lowongan/lowongan.js'
+import Api from '../../api'
 
 const route = useRoute()
 const router = useRouter()
 
-const LAMARAN_KEY = 'bkk-lamaran-alumni'
 const MAKS_UKURAN = 2 * 1024 * 1024
 const EKSTENSI_DIIZINKAN = ['pdf']
-const TOTAL_ISIAN = 6
 
 const daftarBerkas = [
   {
@@ -19,11 +18,88 @@ const daftarBerkas = [
   },
 ]
 
-const lowongan = computed(() => {
-  return daftarLowongan.find(
-    (item) => String(item.id) === String(route.params.id),
-  )
-})
+const labelTipe = {
+  penuh_waktu: 'Penuh Waktu',
+  paruh_waktu: 'Paruh Waktu',
+  magang: 'Magang',
+  kontrak: 'Kontrak',
+}
+
+const lowongan = ref(null)
+const memuat = ref(false)
+const errorMessage = ref('')
+const sudahDaftar = ref(false)
+const berhasil = ref(false)
+const sedangMengirim = ref(false)
+
+async function muatLowongan() {
+  errorMessage.value = ''
+  memuat.value = true
+
+  try {
+    const response = await Api.get(`/lowongan/${route.params.id}`)
+    const data = response.data.data || response.data
+    const p = data.perusahaan
+
+    lowongan.value = {
+      id: data.id,
+      title: data.judul,
+      company: p?.nama || 'Perusahaan',
+      location: data.lokasi || '-',
+      logo: p?.logo || '',
+      kategori: p?.bidang || '',
+      type: labelTipe[data.tipe] ?? data.tipe,
+      deadline: data.batas_lamaran,
+      status: data.status,
+    }
+  } catch (error) {
+    console.error('Error fetching lowongan:', error)
+    lowongan.value = null
+
+    errorMessage.value =
+      error?.response?.status === 404
+        ? 'Maaf, data lowongan yang kamu pilih tidak tersedia.'
+        : 'Gagal memuat data lowongan. Coba lagi.'
+  } finally {
+    memuat.value = false
+  }
+}
+
+async function cekSudahDaftar() {
+  sudahDaftar.value = false
+
+  try {
+    const response = await Api.get('/alumni/lamaran')
+    const hasil = response.data.data ?? response.data
+
+    const daftar = Array.isArray(hasil)
+      ? hasil
+      : Array.isArray(hasil?.data)
+        ? hasil.data
+        : []
+
+    sudahDaftar.value = daftar.some(
+      (item) => String(item.lowongan_id) === String(route.params.id),
+    )
+  } catch (error) {
+    console.error('Gagal memeriksa lamaran:', error)
+  }
+}
+
+watch(
+  () => route.params.id,
+  async () => {
+    berhasil.value = false
+    lowongan.value = null
+    sudahDaftar.value = false
+
+    await Promise.all([
+      muatLowongan(),
+      cekSudahDaftar(),
+    ])
+  },
+  { immediate: true },
+)
 
 const inisialPerusahaan = computed(() => {
   if (!lowongan.value?.company) return '?'
@@ -52,6 +128,71 @@ const form = ref({
   alamat: '',
 })
 
+const TOTAL_ISIAN = Object.keys(form.value).length
+
+const mencariNisn = ref(false)
+const pesanNisn = ref('')
+
+let timerNisn = null
+let permintaanKe = 0
+
+watch(
+  () => form.value.nisn,
+  (nisn) => {
+    clearTimeout(timerNisn)
+    pesanNisn.value = ''
+
+    if (!/^\d{10}$/.test(nisn)) {
+      permintaanKe++
+      mencariNisn.value = false
+      return
+    }
+
+    timerNisn = setTimeout(() => cariAlumniByNisn(nisn), 400)
+  },
+)
+
+async function cariAlumniByNisn(nisn) {
+  const id = ++permintaanKe
+  mencariNisn.value = true
+
+  try {
+    const response = await Api.get(`/alumni/nisn/${nisn}`)
+
+    if (id !== permintaanKe) return
+
+    const a = response.data.data || response.data
+    const tahun = Number(a.tahun)
+
+    form.value.nama = a.nama || form.value.nama
+    form.value.jurusan = a.jurusan || form.value.jurusan
+    form.value.telepon = a.telp || form.value.telepon
+    form.value.alamat = a.alamat || form.value.alamat
+
+    if (pilihanTahun.value.includes(tahun)) {
+      form.value.tahunLulus = tahun
+    }
+
+    pesanNisn.value = 'Data ditemukan dan terisi otomatis.'
+  } catch (error) {
+    if (id !== permintaanKe) return
+
+    pesanNisn.value =
+      error?.response?.status === 404
+        ? 'NISN tidak ditemukan, isi data secara manual.'
+        : 'Gagal mencari data NISN.'
+  } finally {
+    if (id === permintaanKe) {
+      mencariNisn.value = false
+    }
+  }
+}
+
+onBeforeUnmount(() => {
+  clearTimeout(timerNisn)
+  permintaanKe++
+})
+
 const berkas = ref({
   cv: null,
 })
@@ -63,9 +204,6 @@ const errorBerkas = ref({
 const sedangDiseret = ref({
   cv: false,
 })
-
-const berhasil = ref(false)
-const sedangMengirim = ref(false)
 
 const jumlahTerisi = computed(() => {
   return Object.values(form.value).filter(
@@ -96,20 +234,6 @@ const daftarCek = computed(() => [
     selesai: jumlahBerkas.value === daftarBerkas.length,
   },
 ])
-
-const sudahDaftar = computed(() => {
-  try {
-    const data = JSON.parse(
-      localStorage.getItem(LAMARAN_KEY) || '[]',
-    )
-
-    return Array.isArray(data) && data.some(
-      (item) => String(item.lowonganId) === String(route.params.id),
-    )
-  } catch {
-    return false
-  }
-})
 
 function formatTanggal(nilai) {
   if (!nilai) return ''
@@ -143,11 +267,13 @@ function prosesFile(key, file) {
   if (!file) return
 
   if (!EKSTENSI_DIIZINKAN.includes(ambilEkstensi(file.name))) {
+    berkas.value[key] = null
     errorBerkas.value[key] = 'CV harus menggunakan format PDF.'
     return
   }
 
   if (file.size > MAKS_UKURAN) {
+    berkas.value[key] = null
     errorBerkas.value[key] = 'Ukuran file maksimal 2 MB.'
     return
   }
@@ -170,31 +296,30 @@ function hapusFile(key) {
   errorBerkas.value[key] = ''
 }
 
-function bacaFile(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-
-    reader.onload = () => resolve(reader.result)
-    reader.onerror = () => reject(new Error('File gagal dibaca.'))
-
-    reader.readAsDataURL(file)
-  })
-}
-
-async function siapkanBerkas(file) {
-  return {
-    nama: file.name,
-    tipe: file.type,
-    ukuran: file.size,
-    data: await bacaFile(file),
-  }
-}
-
 async function kirimLamaran() {
   if (!lowongan.value || sedangMengirim.value) return
 
   if (sudahDaftar.value) {
     alert('Kamu sudah mengirim lamaran untuk lowongan ini.')
+    return
+  }
+
+  const dataBelumLengkap = Object.values(form.value).some(
+    (nilai) => String(nilai).trim() === '',
+  )
+
+  if (dataBelumLengkap) {
+    alert('Mohon lengkapi seluruh data diri terlebih dahulu.')
+    return
+  }
+
+  if (!/^\d{10}$/.test(form.value.nisn)) {
+    alert('NISN harus terdiri dari 10 digit angka.')
+    return
+  }
+
+  if (!/^0\d{9,13}$/.test(form.value.telepon)) {
+    alert('Nomor telepon harus diawali 0 dan terdiri dari 10–14 digit.')
     return
   }
 
@@ -212,52 +337,39 @@ async function kirimLamaran() {
   sedangMengirim.value = true
 
   try {
-    const riwayat = JSON.parse(
-      localStorage.getItem(LAMARAN_KEY) || '[]',
-    )
+    const payload = new FormData()
 
-    if (!Array.isArray(riwayat)) {
-      throw new Error('Data lamaran sebelumnya tidak valid.')
-    }
+    payload.append('lowongan_id', lowongan.value.id)
+    payload.append('cv', berkas.value.cv)
 
-    const dataLamaran = {
-      id: Date.now(),
-      lowonganId: lowongan.value.id,
-      posisi: lowongan.value.title,
-      perusahaan: lowongan.value.company,
-      lokasi: lowongan.value.location,
-      status: 'Menunggu',
-      tanggal: new Date().toISOString(),
+    await Api.post('/alumni/lamaran', payload, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    })
 
-      nama: form.value.nama.trim(),
-      jurusan: form.value.jurusan.trim(),
-      nisn: form.value.nisn.trim(),
-      tahunLulus: form.value.tahunLulus,
-      whatsapp: form.value.telepon.trim(),
-      alamat: form.value.alamat.trim(),
-
-      cv: await siapkanBerkas(berkas.value.cv),
-    }
-
-    riwayat.push(dataLamaran)
-
-    localStorage.setItem(
-      LAMARAN_KEY,
-      JSON.stringify(riwayat),
-    )
-
+    sudahDaftar.value = true
     berhasil.value = true
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+
+    window.scrollTo({
+      top: 0,
+      behavior: 'smooth',
+    })
   } catch (error) {
     console.error('Gagal mengirim lamaran:', error)
 
-    if (error.name === 'QuotaExceededError') {
-      alert(
-        'Penyimpanan browser penuh. Coba gunakan file yang lebih kecil.',
-      )
+    const res = error?.response
+    const errorCv = res?.data?.errors?.cv?.[0]
+
+    if (res?.status === 409) {
+      sudahDaftar.value = true
+      alert(res.data?.message || 'Kamu sudah mengirim lamaran untuk lowongan ini.')
+    } else if (errorCv) {
+      errorBerkas.value.cv = errorCv
     } else {
       alert(
-        'Lamaran gagal disimpan. Periksa penyimpanan browser dan coba lagi.',
+        res?.data?.message ||
+        'Lamaran gagal dikirim. Periksa koneksi dan coba lagi.',
       )
     }
   } finally {
@@ -268,7 +380,6 @@ async function kirimLamaran() {
 
 <template>
   <div class="halaman-lamaran">
-    <!-- ===== Hero ===== -->
     <section class="hero">
       <div class="hero-isi">
         <nav class="breadcrumb" aria-label="breadcrumb">
@@ -298,21 +409,29 @@ async function kirimLamaran() {
     </section>
 
     <main class="wadah">
-      <!-- ===== Lowongan tidak ditemukan ===== -->
-      <section v-if="!lowongan" class="kartu pesan">
+      <section v-if="memuat" class="kartu pesan">
+        <h2>Memuat Data Lowongan</h2>
+        <p>Mohon tunggu sebentar...</p>
+      </section>
+
+      <section v-else-if="!lowongan" class="kartu pesan">
         <div class="ikon-pesan peringatan">
           <i class="bi bi-exclamation-lg"></i>
         </div>
 
         <h2>Lowongan Tidak Ditemukan</h2>
-        <p>Maaf, data lowongan yang kamu pilih tidak tersedia.</p>
+        <p>
+          {{
+            errorMessage ||
+            'Maaf, data lowongan yang kamu pilih tidak tersedia.'
+          }}
+        </p>
 
         <RouterLink to="/lowongan" class="tombol tombol-utama">
           Lihat Lowongan Lain
         </RouterLink>
       </section>
 
-      <!-- ===== Lamaran berhasil ===== -->
       <section v-else-if="berhasil" class="kartu pesan">
         <div class="ikon-pesan sukses">
           <i class="bi bi-check-lg"></i>
@@ -347,15 +466,8 @@ async function kirimLamaran() {
         </div>
       </section>
 
-      <!-- ===== Form ===== -->
-      <form
-        v-else
-        class="form-lamaran"
-        @submit.prevent="kirimLamaran"
-      >
-        <!-- Kolom utama -->
+      <form v-else class="form-lamaran" @submit.prevent="kirimLamaran">
         <div class="kolom-utama">
-          <!-- Data pelamar -->
           <section class="kartu">
             <header class="kepala-kartu">
               <span class="ikon-kepala">
@@ -413,17 +525,15 @@ async function kirimLamaran() {
                     required
                   />
                 </div>
+                <small v-if="mencariNisn">Mencari data...</small>
+                <small v-else-if="pesanNisn">{{ pesanNisn }}</small>
               </div>
 
               <div class="isian">
                 <label for="tahun-lulus">Tahun Lulus</label>
                 <div class="input-ikon">
                   <i class="bi bi-calendar3"></i>
-                  <select
-                    id="tahun-lulus"
-                    v-model="form.tahunLulus"
-                    required
-                  >
+                  <select id="tahun-lulus" v-model="form.tahunLulus" required>
                     <option value="" disabled>Pilih tahun lulus</option>
                     <option
                       v-for="tahun in pilihanTahun"
@@ -470,7 +580,6 @@ async function kirimLamaran() {
             </div>
           </section>
 
-          <!-- Berkas lamaran -->
           <section class="kartu">
             <header class="kepala-kartu">
               <span class="ikon-kepala">
@@ -490,7 +599,6 @@ async function kirimLamaran() {
               >
                 <span class="label-berkas">{{ item.judul }}</span>
 
-                <!-- Belum ada file -->
                 <label
                   v-if="!berkas[item.key]"
                   :for="`berkas-${item.key}`"
@@ -510,7 +618,6 @@ async function kirimLamaran() {
                   <small>atau seret file ke sini</small>
                 </label>
 
-                <!-- Sudah ada file -->
                 <div v-else class="file-terpilih">
                   <span class="ikon-file">PDF</span>
 
@@ -518,7 +625,9 @@ async function kirimLamaran() {
                     <strong :title="berkas[item.key].name">
                       {{ berkas[item.key].name }}
                     </strong>
-                    <small>{{ formatUkuran(berkas[item.key].size) }}</small>
+                    <small>
+                      {{ formatUkuran(berkas[item.key].size) }}
+                    </small>
                   </div>
 
                   <div class="aksi-file">
@@ -559,9 +668,7 @@ async function kirimLamaran() {
           </section>
         </div>
 
-        <!-- Kolom samping -->
         <aside class="kolom-samping">
-          <!-- Ringkasan lowongan -->
           <section class="kartu kartu-lowongan">
             <span class="judul-samping">Lowongan yang kamu lamar</span>
 
@@ -599,7 +706,6 @@ async function kirimLamaran() {
             </ul>
           </section>
 
-          <!-- Progres & kirim -->
           <section class="kartu kartu-kirim">
             <div class="kepala-progres">
               <span class="judul-samping">Kelengkapan lamaran</span>
@@ -638,7 +744,7 @@ async function kirimLamaran() {
             <button
               type="submit"
               class="tombol tombol-utama tombol-penuh"
-              :disabled="sedangMengirim || sudahDaftar"
+              :disabled="sedangMengirim || sudahDaftar || mencariNisn"
             >
               <i class="bi bi-send-fill"></i>
               {{ sedangMengirim ? 'Mengirim...' : 'Kirim Lamaran' }}
@@ -869,7 +975,7 @@ async function kirimLamaran() {
   position: relative;
 }
 
-.input-ikon > i {
+.input-ikon>i {
   position: absolute;
   top: 50%;
   left: 14px;
@@ -924,7 +1030,7 @@ async function kirimLamaran() {
   box-shadow: 0 0 0 4px rgba(30, 127, 216, 0.1);
 }
 
-.input-ikon:focus-within > i {
+.input-ikon:focus-within>i {
   color: var(--biru);
 }
 

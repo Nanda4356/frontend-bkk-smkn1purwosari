@@ -1,8 +1,27 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import LowonganCreate from './create.vue'
 import LowonganEdit from './edit.vue'
+import Api from '../../../api/index.ts'
 
+/* ---------- tipe ---------- */
+type TipeLowongan = 'penuh_waktu' | 'paruh_waktu' | 'magang' | 'kontrak'
+type StatusLowongan = 'draft' | 'dibuka' | 'ditutup'
+
+// bentuk data dari database
+interface LowonganApi {
+  id: number
+  perusahaan?: { id: number; nama: string } | null
+  judul: string
+  deskripsi: string
+  persyaratan?: string | null
+  lokasi?: string | null
+  tipe: TipeLowongan
+  batas_lamaran: string
+  status: StatusLowongan
+}
+
+// bentuk data yang dipakai tampilan
 interface Job {
   id: number
   position: string
@@ -15,42 +34,138 @@ interface Job {
   type: string
 }
 
-const KEY = 'bkk-lowongan-perusahaan-v1'
-
-const dataAwal: Job[] = [
-  { id: 1, position: 'Content Creator', qualification: 'Desain Komunikasi Visual', company: 'PT Kreatif Indonesia', deadline: '22 Sep 2026', status: 'Tersedia', description: 'Membuat konten kreatif untuk kebutuhan media sosial dan promosi perusahaan.', location: 'Malang', type: 'Full Time' },
-  { id: 2, position: 'Maintenance Staff', qualification: 'Mekatronika', company: 'PT Maju Teknologi', deadline: '20 Sep 2026', status: 'Tersedia', description: 'Melakukan perawatan mesin dan memastikan peralatan produksi berfungsi dengan baik.', location: 'Pasuruan', type: 'Full Time' },
-  { id: 3, position: 'Teknisi Otomotif', qualification: 'Teknik Kendaraan Ringan', company: 'Auto Prima', deadline: '18 Sep 2026', status: 'Tersedia', description: 'Melakukan pemeriksaan, perawatan, dan perbaikan kendaraan.', location: 'Surabaya', type: 'Full Time' },
-  { id: 4, position: 'Content Creator', qualification: 'Rekayasa Perangkat Lunak', company: 'Digital Media Studio', deadline: '22 Sep 2026', status: 'Tersedia', description: 'Membuat konten digital dan membantu pengelolaan media sosial.', location: 'Malang', type: 'Internship' },
-  { id: 5, position: 'Staff Administrasi', qualification: 'Administrasi Perkantoran', company: 'PT Sejahtera', deadline: '15 Sep 2026', status: 'Ditutup', description: 'Mengelola dokumen, data, dan kebutuhan administrasi perusahaan.', location: 'Pasuruan', type: 'Full Time' },
-  { id: 6, position: 'Operator Produksi', qualification: 'Teknik Elektronika', company: 'PT Industri Nusantara', deadline: '12 Sep 2026', status: 'Ditutup', description: 'Mengoperasikan dan memantau proses produksi sesuai prosedur.', location: 'Sidoarjo', type: 'Full Time' },
-  { id: 7, position: 'Graphic Designer', qualification: 'Desain Komunikasi Visual', company: 'Creative House', deadline: '10 Sep 2026', status: 'Ditutup', description: 'Membuat desain visual untuk branding, promosi, dan kebutuhan digital.', location: 'Malang', type: 'Internship' },
-  { id: 8, position: 'Junior Programmer', qualification: 'Rekayasa Perangkat Lunak', company: 'Tech Solution', deadline: '08 Sep 2026', status: 'Ditutup', description: 'Membantu pengembangan aplikasi dan melakukan perbaikan program.', location: 'Surabaya', type: 'Internship' },
-]
-
-// Data disimpan di localStorage supaya bisa dipakai halaman create dan edit.
-function muat(): Job[] {
-  try {
-    const raw = localStorage.getItem(KEY)
-    if (raw) return JSON.parse(raw)
-  } catch {
-    // abaikan, pakai data awal
-  }
-  return dataAwal.map(job => ({ ...job }))
+interface JobForm {
+  position: string
+  qualification: string
+  company: string
+  deadline: string // YYYY-MM-DD
+  status: 'Tersedia' | 'Ditutup'
+  description: string
+  location: string
+  type: string
 }
 
-const jobs = ref<Job[]>(muat())
+const ENDPOINT = '/perusahaan/lowongan'
 
-function simpan() {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(jobs.value))
-  } catch {
-    // abaikan jika penyimpanan tidak tersedia
+/* ---------- mapping DB <-> tampilan ---------- */
+const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
+
+function formatTanggal(iso: string) {
+  if (!iso) return '-'
+  const [y, m, d] = iso.slice(0, 10).split('-')
+  return `${d} ${BULAN[Number(m) - 1]} ${y}`
+}
+
+function keIso(teks: string) {
+  const [d, b, y] = teks.split(' ')
+  const m = BULAN.indexOf(b) + 1
+  if (!d || !m || !y) return ''
+  return `${y}-${String(m).padStart(2, '0')}-${d.padStart(2, '0')}`
+}
+
+const TIPE_KE_LABEL: Record<TipeLowongan, string> = {
+  penuh_waktu: 'Full Time',
+  paruh_waktu: 'Part Time',
+  magang: 'Internship',
+  kontrak: 'Contract',
+}
+
+const LABEL_KE_TIPE: Record<string, TipeLowongan> = {
+  'Full Time': 'penuh_waktu',
+  'Part Time': 'paruh_waktu',
+  'Internship': 'magang',
+  'Contract': 'kontrak',
+}
+
+// DB -> Job
+function petakan(l: LowonganApi): Job {
+  return {
+    id: l.id,
+    position: l.judul,
+    qualification: l.persyaratan ?? '-',
+    company: l.perusahaan?.nama ?? '-',
+    deadline: formatTanggal(l.batas_lamaran),
+    status: l.status === 'dibuka' ? 'Tersedia' : 'Ditutup',
+    description: l.deskripsi,
+    location: l.lokasi ?? '-',
+    type: TIPE_KE_LABEL[l.tipe] ?? l.tipe,
   }
 }
 
-// Pastikan data awal sudah tersimpan sebelum membuka halaman create / edit
-simpan()
+// Form -> payload DB (perusahaan_id diisi backend)
+function keBody(form: JobForm) {
+  return {
+    judul: form.position,
+    deskripsi: form.description,
+    persyaratan: form.qualification,
+    lokasi: form.location,
+    tipe: LABEL_KE_TIPE[form.type] ?? 'penuh_waktu',
+    batas_lamaran: form.deadline,
+    status: form.status === 'Tersedia' ? 'dibuka' : 'ditutup',
+  }
+}
+
+/* ---------- fetch dari API ---------- */
+const jobs = ref<Job[]>([])
+const loading = ref(false)
+const error = ref('')
+
+const fetchDataLowongan = async () => {
+  loading.value = true
+  error.value = ''
+
+  try {
+    const response = await Api.get(ENDPOINT)
+    const raw = response.data.data ?? response.data
+    const daftar: LowonganApi[] = Array.isArray(raw) ? raw : raw.data ?? []
+
+    jobs.value = daftar.map(petakan)
+  } catch (e) {
+    console.error('Error fetching lowongan:', e)
+    error.value = 'Gagal memuat lowongan. Coba lagi.'
+  } finally {
+    loading.value = false
+  }
+}
+
+/* ---------- statistik ---------- */
+interface Statistik {
+  total_pelamar: number
+  total_lowongan: number
+  lowongan_dibuka: number
+  tahap_seleksi: number
+  diterima: number
+  perlu_verifikasi: number
+}
+
+const stat = ref<Statistik>({
+  total_pelamar: 0,
+  total_lowongan: 0,
+  lowongan_dibuka: 0,
+  tahap_seleksi: 0,
+  diterima: 0,
+  perlu_verifikasi: 0,
+})
+
+const fetchStatistik = async () => {
+  try {
+    const response = await Api.get('/perusahaan/statistik-lowongan')
+    stat.value = { ...stat.value, ...(response.data.data ?? response.data) }
+  } catch (e) {
+    console.error('Error fetching statistik:', e)
+  }
+}
+
+onMounted(() => {
+  fetchDataLowongan()
+  fetchStatistik()
+})
+
+function pesanError(e: any, cadangan: string) {
+  const data = e?.response?.data
+  const detail = data?.errors ? Object.values(data.errors).flat()[0] : data?.message
+  return (detail as string) || cadangan
+}
 
 // SEARCH & FILTER
 const searchInput = ref('')
@@ -118,31 +233,6 @@ const showCreate = ref(false)
 const showEdit = ref(false)
 const editId = ref<number | null>(null)
 
-const BULAN = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des']
-
-function formatTanggal(iso: string) {
-  const [y, m, d] = iso.split('-')
-  return `${d} ${BULAN[Number(m) - 1]} ${y}`
-}
-
-function keIso(teks: string) {
-  const [d, b, y] = teks.split(' ')
-  const m = BULAN.indexOf(b) + 1
-  if (!d || !m || !y) return ''
-  return `${y}-${String(m).padStart(2, '0')}-${d.padStart(2, '0')}`
-}
-
-interface JobForm {
-  position: string
-  qualification: string
-  company: string
-  deadline: string
-  status: 'Tersedia' | 'Ditutup'
-  description: string
-  location: string
-  type: string
-}
-
 const jobEdit = computed(() => jobs.value.find(job => job.id === editId.value) ?? null)
 
 const formEdit = computed<JobForm | null>(() => {
@@ -177,30 +267,31 @@ function kembali() {
 }
 
 // CREATE
-function simpanBaru(form: JobForm) {
-  jobs.value.unshift({
-    id: Date.now(),
-    ...form,
-    deadline: formatTanggal(form.deadline),
-  })
-
-  simpan()
-  resetFilter()
-  kembali()
+async function simpanBaru(form: JobForm) {
+  try {
+    await Api.post(ENDPOINT, keBody(form))
+    await fetchDataLowongan()
+    resetFilter()
+    kembali()
+  } catch (e) {
+    console.error('Error creating lowongan:', e)
+    alert(pesanError(e, 'Gagal menyimpan lowongan.'))
+  }
 }
 
 // UPDATE
-function simpanEdit(form: JobForm) {
+async function simpanEdit(form: JobForm) {
   const target = jobEdit.value
   if (!target) return
 
-  Object.assign(target, {
-    ...form,
-    deadline: formatTanggal(form.deadline),
-  })
-
-  simpan()
-  kembali()
+  try {
+    await Api.put(`${ENDPOINT}/${target.id}`, keBody(form))
+    await fetchDataLowongan()
+    kembali()
+  } catch (e) {
+    console.error('Error updating lowongan:', e)
+    alert(pesanError(e, 'Gagal memperbarui lowongan.'))
+  }
 }
 
 // DETAIL
@@ -221,14 +312,19 @@ function openDeleteModal(job: Job) {
   showDeleteModal.value = true
 }
 
-function confirmDelete() {
+async function confirmDelete() {
   if (!jobToDelete.value) return
 
-  jobs.value = jobs.value.filter(job => job.id !== jobToDelete.value!.id)
-  simpan()
-
-  showDeleteModal.value = false
-  jobToDelete.value = null
+  try {
+    await Api.delete(`${ENDPOINT}/${jobToDelete.value.id}`)
+    await fetchDataLowongan()
+  } catch (e) {
+    console.error('Error deleting lowongan:', e)
+    alert(pesanError(e, 'Gagal menghapus lowongan.'))
+  } finally {
+    showDeleteModal.value = false
+    jobToDelete.value = null
+  }
 }
 </script>
 
@@ -259,16 +355,16 @@ function confirmDelete() {
           <span class="stat__badge blue">Data Pelamar</span>
         </div>
         <small class="stat__title">TOTAL PELAMAR</small>
-        <strong class="stat__value">62 <span>pelamar</span></strong>
+        <strong class="stat__value">{{ stat.total_pelamar }} <span>pelamar</span></strong>
       </article>
 
       <article class="stat">
         <div class="stat__top">
-          <span class="stat__icon green"><i class="bi bi-building"></i></span>
-          <span class="stat__badge green">8 Mitra aktif</span>
+          <span class="stat__icon green"><i class="bi bi-briefcase"></i></span>
+          <span class="stat__badge green">{{ stat.lowongan_dibuka }} Dibuka</span>
         </div>
-        <small class="stat__title">TOTAL PERUSAHAAN MITRA</small>
-        <strong class="stat__value">148 <span>perusahaan</span></strong>
+        <small class="stat__title">TOTAL LOWONGAN</small>
+        <strong class="stat__value">{{ stat.total_lowongan }} <span>lowongan</span></strong>
       </article>
 
       <article class="stat">
@@ -277,16 +373,16 @@ function confirmDelete() {
           <span class="stat__badge purple">Menunggu</span>
         </div>
         <small class="stat__title">KANDIDAT TAHAP SELEKSI</small>
-        <strong class="stat__value">15 <span>kandidat</span></strong>
+        <strong class="stat__value">{{ stat.tahap_seleksi }} <span>kandidat</span></strong>
       </article>
 
       <article class="stat">
         <div class="stat__top">
           <span class="stat__icon orange"><i class="bi bi-patch-check"></i></span>
-          <span class="stat__badge orange">41 perlu verifikasi</span>
+          <span class="stat__badge orange">{{ stat.perlu_verifikasi }} perlu verifikasi</span>
         </div>
         <small class="stat__title">KANDIDAT DITERIMA</small>
-        <strong class="stat__value">207 <span>kandidat</span></strong>
+        <strong class="stat__value">{{ stat.diterima }} <span>kandidat</span></strong>
       </article>
     </section>
 
@@ -303,12 +399,8 @@ function confirmDelete() {
       <div class="toolbar">
         <label class="search">
           <i class="bi bi-search"></i>
-          <input
-            v-model="searchInput"
-            type="text"
-            placeholder="Cari posisi, perusahaan, atau lowongan..."
-            @keyup.enter="applyFilter"
-          />
+          <input v-model="searchInput" type="text" placeholder="Cari posisi, perusahaan, atau lowongan..."
+            @keyup.enter="applyFilter" />
         </label>
 
         <select v-model="companyInput" class="sel">
@@ -383,7 +475,13 @@ function confirmDelete() {
                 </div>
               </td>
             </tr>
-            <tr v-if="!filteredJobs.length">
+            <tr v-if="loading">
+              <td colspan="6" class="empty">Memuat lowongan...</td>
+            </tr>
+            <tr v-else-if="error">
+              <td colspan="6" class="empty">{{ error }}</td>
+            </tr>
+            <tr v-if="!loading && !error && !filteredJobs.length">
               <td colspan="6" class="empty">Lowongan tidak ditemukan. Coba ubah kata kunci atau filter pencarian.</td>
             </tr>
           </tbody>
@@ -399,11 +497,7 @@ function confirmDelete() {
     </section>
 
     <!-- MODAL DETAIL -->
-    <div
-      v-if="showDetailModal && selectedJob"
-      class="overlay"
-      @click.self="showDetailModal = false"
-    >
+    <div v-if="showDetailModal && selectedJob" class="overlay" @click.self="showDetailModal = false">
       <div class="modal modal--form">
         <header class="dm-head">
           <span class="dm-avatar">{{ selectedJob.position.charAt(0) }}</span>
@@ -461,11 +555,7 @@ function confirmDelete() {
     </div>
 
     <!-- MODAL HAPUS -->
-    <div
-      v-if="showDeleteModal && jobToDelete"
-      class="overlay"
-      @click.self="showDeleteModal = false"
-    >
+    <div v-if="showDeleteModal && jobToDelete" class="overlay" @click.self="showDeleteModal = false">
       <div class="modal modal--sm">
         <div class="m-body">
           <h3 class="plain">Hapus Lowongan?</h3>
@@ -484,12 +574,7 @@ function confirmDelete() {
     <LowonganCreate v-if="showCreate" @simpan="simpanBaru" @batal="kembali" />
 
     <!-- POP UP EDIT -->
-    <LowonganEdit
-      v-if="showEdit && formEdit"
-      :awal="formEdit"
-      @simpan="simpanEdit"
-      @batal="kembali"
-    />
+    <LowonganEdit v-if="showEdit && formEdit" :awal="formEdit" @simpan="simpanEdit" @batal="kembali" />
   </div>
 </template>
 
@@ -1007,7 +1092,7 @@ tbody tr:hover {
   gap: 16px;
 }
 
-.m-body > * {
+.m-body>* {
   flex-shrink: 0;
 }
 

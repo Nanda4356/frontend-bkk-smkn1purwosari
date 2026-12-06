@@ -1,39 +1,9 @@
 
 <script setup>
-import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
-import { RouterView, useRoute } from 'vue-router'
+import { useRoute, RouterView } from 'vue-router'
 import NavbarPublik from '../components/navbar.vue'
-import HomeAlumniView from '../views/home-alumni-view.vue'
 
 const route = useRoute()
-
-const sudahLogin = ref(false)
-
-function cekLogin() {
-  try {
-    const token = localStorage.getItem('token')
-    const user = JSON.parse(localStorage.getItem('user') || 'null')
-
-    sudahLogin.value = !!token && user?.role?.toLowerCase() === 'alumni'
-  } catch {
-    sudahLogin.value = false
-  }
-}
-
-const tampilkanFooter = computed(() => {
-  return route.name === 'home' && !sudahLogin.value
-})
-
-onMounted(() => {
-  cekLogin()
-  window.addEventListener('storage', cekLogin)
-  window.addEventListener('auth-changed', cekLogin)
-})
-
-onBeforeUnmount(() => {
-  window.removeEventListener('storage', cekLogin)
-  window.removeEventListener('auth-changed', cekLogin)
-})
 </script>
 
 <template>
@@ -41,11 +11,10 @@ onBeforeUnmount(() => {
     <NavbarPublik />
 
     <main class="public-main">
-      <HomeAlumniView v-if="sudahLogin && route.name === 'home'" />
-      <RouterView v-else />
+      <RouterView />
     </main>
 
-    <footer v-if="tampilkanFooter" class="public-footer">
+    <footer v-if="route.name === 'home'" class="public-footer">
       <div class="footer-container">
         <strong>BKK SMKN 1 PURWOSARI</strong>
 

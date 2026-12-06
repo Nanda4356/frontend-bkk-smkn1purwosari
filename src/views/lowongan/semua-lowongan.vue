@@ -1,8 +1,58 @@
-
 <script setup>
 import { ref, computed, watch, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
-import { daftarLowongan as lowongan } from '../../data-detail-lowongan/lowongan.js'
+//import service api
+import Api from '../../api/index'
+
+/* ---------- ambil data dari API ---------- */
+const TIPE_LABEL = {
+  penuh_waktu: 'Penuh Waktu',
+  paruh_waktu: 'Paruh Waktu',
+  magang: 'Magang',
+  kontrak: 'Kontrak',
+}
+
+// ubah bentuk data DB -> bentuk yang dipakai kartu
+function petakan(l) {
+  return {
+    id: l.id,
+    title: l.judul,
+    company: l.perusahaan?.nama ?? 'Perusahaan',
+    logo: l.perusahaan?.logo ?? '',
+    location: l.lokasi || 'Tidak disebutkan',
+    kategori: TIPE_LABEL[l.tipe] ?? l.tipe,
+    status: l.status === 'dibuka' ? 'Tersedia' : 'Ditutup',
+    deadline: (l.batas_lamaran || '').slice(0, 10), // YYYY-MM-DD
+    terbit: (l.created_at || '').slice(0, 10),      // YYYY-MM-DD
+    gajiMin: l.gaji_min,
+    gajiMaks: l.gaji_maks,
+    kuota: l.kuota,
+  }
+}
+
+const lowongan = ref([])
+const loading = ref(false)
+const error = ref('')
+
+const fetchDataLowongan = async () => {
+  loading.value = true
+  error.value = ''
+
+  try {
+    const response = await Api.get('/lowongan')
+    const raw = response.data.data ?? response.data
+    const daftar = Array.isArray(raw) ? raw : raw.data ?? [] // dukung paginate Laravel
+
+    lowongan.value = daftar
+      .filter((l) => l.status !== 'draft')
+      .map(petakan)
+  } catch (e) {
+    console.error('Error fetching lowongan:', e)
+    error.value = 'Gagal memuat lowongan. Coba lagi.'
+  } finally {
+    loading.value = false
+  }
+}
 
 /* ---------- tampilan kartu ---------- */
 const BULAN = [
@@ -11,12 +61,16 @@ const BULAN = [
 ]
 
 function tanggal(iso) {
+  if (!iso) return '-'
   const [y, m, d] = iso.split('-')
   return `${Number(d)} ${BULAN[Number(m) - 1]} ${y}`
 }
 
+// logo diunggah lewat Laravel -> ambil dari storage backend
+const BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/$/, '')
+
 const logoUrl = (nama) =>
-  new URL(`../../assets/images/${nama}`, import.meta.url).href
+  /^https?:\/\//.test(nama) ? nama : `${BASE_URL}/storage/${nama}`
 
 const logoGagal = ref({})
 
@@ -54,7 +108,7 @@ const daftarEl = ref(null)
 function hitung(kunci) {
   const peta = new Map()
 
-  for (const l of lowongan) {
+  for (const l of lowongan.value) {
     peta.set(l[kunci], (peta.get(l[kunci]) || 0) + 1)
   }
 
@@ -119,14 +173,14 @@ function pilihPopuler(nama) {
 const hasil = computed(() => {
   const k = cari.value.trim().toLowerCase()
 
-  const saring = lowongan.filter((l) => {
+  const saring = lowongan.value.filter((l) => {
     if (kategoriPilih.value.length && !kategoriPilih.value.includes(l.kategori)) return false
     if (lokasiPilih.value.length && !lokasiPilih.value.includes(l.location)) return false
     if (status.value !== 'semua' && l.status !== status.value) return false
     if (!k) return true
 
     return [l.title, l.company, l.location, l.kategori]
-      .some((t) => t.toLowerCase().includes(k))
+      .some((t) => (t || '').toLowerCase().includes(k))
   })
 
   if (urutan.value === 'segera') {
@@ -199,6 +253,7 @@ function pindah(n) {
 
 onMounted(() => {
   window.scrollTo(0, 0)
+  fetchDataLowongan()
 })
 </script>
 
@@ -293,10 +348,10 @@ onMounted(() => {
           </div>
 
           <fieldset class="grup">
-            <legend>Posisi</legend>
+            <legend>Tipe Pekerjaan</legend>
             <label class="opsi">
               <input type="checkbox" :checked="!kategoriPilih.length" @change="kategoriPilih = []" />
-              <span>Semua Posisi</span>
+              <span>Semua Tipe</span>
             </label>
             <label v-for="o in opsiKategori" :key="o.nama" class="opsi">
               <input type="checkbox" :checked="kategoriPilih.includes(o.nama)" @change="togel(kategoriPilih, o.nama)" />
@@ -362,7 +417,19 @@ onMounted(() => {
           </li>
         </ul>
 
-        <div v-if="terlihat.length" class="grid">
+        <!-- Loading -->
+        <div v-if="loading" class="kosong">
+          <strong>Memuat lowongan...</strong>
+        </div>
+
+        <!-- Error -->
+        <div v-else-if="error" class="kosong">
+          <strong>{{ error }}</strong>
+          <button type="button" @click="fetchDataLowongan">Coba Lagi</button>
+        </div>
+
+        <!-- Daftar -->
+        <div v-else-if="terlihat.length" class="grid">
           <article v-for="j in terlihat" :key="j.id" class="job">
             <div class="job__logo">
               <img
@@ -413,13 +480,14 @@ onMounted(() => {
           </article>
         </div>
 
+        <!-- Kosong -->
         <div v-else class="kosong">
           <strong>Lowongan tidak ditemukan</strong>
           <p>Coba kata kunci lain atau hapus filter yang sedang dipakai.</p>
           <button type="button" @click="reset">Atur Ulang Filter</button>
         </div>
 
-        <nav v-if="totalHalaman > 1" class="halaman-nomor" aria-label="Halaman">
+        <nav v-if="!loading && !error && totalHalaman > 1" class="halaman-nomor" aria-label="Halaman">
           <button type="button" aria-label="Sebelumnya" :disabled="halaman === 1" @click="pindah(halaman - 1)">&lsaquo;</button>
           <template v-for="(n, i) in nomor" :key="i">
             <span v-if="n === '...'" class="titik">&hellip;</span>

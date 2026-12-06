@@ -1,147 +1,422 @@
 <script setup>
-import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import Api from '../../../api/index'
 
 const route = useRoute()
+
 const profil = ref(null)
 const lamaran = ref(null)
+const loading = ref(false)
+const errorMessage = ref('')
 
-// Hanya dicari di daftar milik alumni yang sedang login.
-function muat() {
-  profil.value = sesi.value ? cariProfil(sesi.value.email) : null
-  lamaran.value =
-    daftarLamaranSaya(sesi.value?.email, profil.value?.nisn).find(
-      (l) => String(l.id) === String(route.params.id),
-    ) ?? null
+const STATUS_ALUMNI = {
+  dikirim: {
+    label: 'Menunggu Diproses',
+    ikon: 'bi-hourglass-split',
+    kelas: 'dikirim',
+  },
+  diproses: {
+    label: 'Diproses',
+    ikon: 'bi-arrow-repeat',
+    kelas: 'diproses',
+  },
+  wawancara: {
+    label: 'Wawancara',
+    ikon: 'bi-people',
+    kelas: 'wawancara',
+  },
+  diterima: {
+    label: 'Diterima',
+    ikon: 'bi-check-circle-fill',
+    kelas: 'diterima',
+  },
+  ditolak: {
+    label: 'Ditolak',
+    ikon: 'bi-x-circle-fill',
+    kelas: 'ditolak',
+  },
 }
 
-watch(() => route.params.id, muat, { immediate: true })
+const BULAN = [
+  'Januari', 'Februari', 'Maret', 'April',
+  'Mei', 'Juni', 'Juli', 'Agustus',
+  'September', 'Oktober', 'November', 'Desember',
+]
 
-const kode = computed(() => (lamaran.value ? kodeStatus(lamaran.value) : ''))
-const tahapan = computed(() => (lamaran.value ? tahapanLamaran(lamaran.value) : []))
+function tglPanjang(tanggal) {
+  if (!tanggal) return '-'
 
-// Identitas yang dipakai saat melamar. Profil hanya dipakai jika data lamaran tidak memilikinya.
+  const date = new Date(tanggal)
+
+  if (Number.isNaN(date.getTime())) return tanggal
+
+  return `${date.getDate()} ${BULAN[date.getMonth()]} ${date.getFullYear()}`
+}
+
+function ambilDaftar(response) {
+  const body = response?.data ?? {}
+
+  if (Array.isArray(body)) return body
+  if (Array.isArray(body.data)) return body.data
+  if (Array.isArray(body.data?.data)) return body.data.data
+
+  return []
+}
+
+function buatUrlCv(path) {
+  if (!path) return ''
+
+  if (/^https?:\/\//i.test(path) || path.startsWith('blob:') || path.startsWith('data:')) {
+    return path
+  }
+
+  const baseURL = Api.defaults.baseURL || ''
+  const serverURL = baseURL.replace(/\/api\/?$/, '').replace(/\/$/, '')
+  const cleanPath = String(path).replace(/^\/+/, '')
+
+  if (cleanPath.startsWith('storage/')) {
+    return `${serverURL}/${cleanPath}`
+  }
+
+  if (cleanPath.startsWith('public/')) {
+    return `${serverURL}/storage/${cleanPath.replace(/^public\//, '')}`
+  }
+
+  return `${serverURL}/storage/${cleanPath}`
+}
+
+
+function normalisasiLamaran(item) {
+  if (!item) return null
+
+  const alumni = item.alumni ?? {}
+  const lowongan = item.lowongan ?? {}
+  const perusahaan = lowongan.perusahaan ?? {}
+
+  const cvPath = item.cv_path ?? item.cv?.path ?? item.cv ?? ''
+
+  const namaCv = cvPath
+    ? String(cvPath).split('/').pop()
+    : ''
+
+  return {
+    id: item.id,
+
+    nama: alumni.nama ?? alumni.nama_lengkap ?? '-',
+    nisn: alumni.nisn ?? '-',
+    jurusan: alumni.jurusanData?.nama ?? alumni.jurusan ?? '-',
+    tahun: alumni.tahun ?? '-',
+    telp: alumni.telp ?? '-',
+    alamat: alumni.alamat ?? '-',
+
+    posisi: lowongan.judul ?? '-',
+    lowongan: lowongan.judul ?? '-',
+    perusahaan: perusahaan.nama ?? '-',
+
+    tanggal: item.tanggal_lamaran ?? item.created_at ?? '',
+    penutupan:
+      lowongan.batas_lamaran ??
+      lowongan.tanggal_tutup ??
+      lowongan.deadline ??
+      '',
+
+    status: item.status ?? 'dikirim',
+    catatan: item.catatan_perusahaan ?? '',
+
+    cv: namaCv,
+    cvUrl: buatUrlCv(cvPath),
+    cvUkuran: item.cv_size ?? '-',
+
+    suratLamaran: item.surat_lamaran ?? '',
+  }
+}
+
+
+async function fetchProfil() {
+  try {
+    const response = await Api.get('/alumni/profil')
+    const body = response.data ?? {}
+
+    profil.value = body.data ?? body.profil ?? body
+  } catch (error) {
+    console.error('Gagal mengambil profil alumni:', error)
+    profil.value = null
+  }
+}
+
+async function fetchDetailLamaran() {
+  loading.value = true
+  errorMessage.value = ''
+
+  try {
+    const response = await Api.get('/alumni/lamaran')
+
+    const daftar = ambilDaftar(response)
+
+    const ditemukan = daftar.find(
+      (item) => String(item.id) === String(route.params.id),
+    )
+
+    lamaran.value = ditemukan
+      ? normalisasiLamaran(ditemukan)
+      : null
+
+    if (!lamaran.value) {
+      errorMessage.value = 'Lamaran tidak ditemukan atau bukan milik akun Anda.'
+    }
+  } catch (error) {
+    console.error('Gagal mengambil detail lamaran:', error)
+
+    lamaran.value = null
+    errorMessage.value =
+      error.response?.data?.message ||
+      'Gagal memuat detail lamaran.'
+  } finally {
+    loading.value = false
+  }
+}
+
+const kode = computed(() => {
+  return lamaran.value?.status ?? ''
+})
+
+const status = computed(() => {
+  return STATUS_ALUMNI[kode.value] ?? {
+    label: kode.value || 'Tidak diketahui',
+    ikon: 'bi-question-circle',
+    kelas: 'dikirim',
+  }
+})
+
+
 const dataAlumni = computed(() => {
-  const l = lamaran.value
-  if (!l) return []
+  if (!lamaran.value) return []
 
-  const ambil = (field) => l[field] || profil.value?.[field] || '-'
+  const l = lamaran.value
+  const p = profil.value ?? {}
+
+  const ambil = (...nilai) => {
+    return nilai.find(
+      (item) =>
+        item !== null &&
+        item !== undefined &&
+        String(item).trim() !== '' &&
+        item !== '-',
+    ) ?? '-'
+  }
 
   return [
-    { label: 'Nama Lengkap', nilai: ambil('nama') },
-    { label: 'NISN', nilai: ambil('nisn') },
-    { label: 'Jurusan', nilai: ambil('jurusan') },
-    { label: 'Tahun Lulus', nilai: ambil('tahun') },
-    { label: 'Nomor Telepon', nilai: ambil('telp') },
+    {
+      label: 'Nama Lengkap',
+      nilai: ambil(l.nama, p.nama, p.nama_lengkap),
+    },
+    {
+      label: 'NISN',
+      nilai: ambil(l.nisn, p.nisn),
+    },
+    {
+      label: 'Jurusan',
+      nilai: ambil(l.jurusan, p.jurusanData?.nama, p.jurusan),
+    },
+    {
+      label: 'Tahun Lulus',
+      nilai: ambil(l.tahun, p.tahun, p.tahun_lulus),
+    },
+    {
+      label: 'Nomor Telepon',
+      nilai: ambil(l.telp, p.telp),
+    },
   ]
 })
+
 
 const dataLowongan = computed(() => {
-  const l = lamaran.value
-  if (!l) return []
+  if (!lamaran.value) return []
 
   return [
-    { label: 'Posisi Pekerjaan', nilai: l.lowongan },
-    { label: 'Nama Perusahaan', nilai: l.perusahaan },
-    { label: 'Tanggal Melamar', nilai: tglPanjang(l.tanggal) },
-    { label: 'Batas Penutupan', nilai: tglPanjang(l.penutupan) },
+    { label: 'Posisi Pekerjaan', nilai: lamaran.value.posisi },
+    { label: 'Nama Perusahaan', nilai: lamaran.value.perusahaan },
+    { label: 'Tanggal Melamar', nilai: tglPanjang(lamaran.value.tanggal) },
+    { label: 'Batas Penutupan', nilai: tglPanjang(lamaran.value.penutupan) },
   ]
 })
 
-/* notifikasi */
-const toast = ref('')
-let toastTimer
+const tahapan = computed(() => {
+  if (!lamaran.value) return []
 
-function showToast(t) {
-  toast.value = t
-  clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => (toast.value = ''), 3200)
-}
+  const s = kode.value
 
-// Yang dibuka adalah CV saat melamar, bukan CV terbaru di profil.
+  const daftar = [
+    {
+      key: 'dikirim',
+      judul: 'Lamaran berhasil dikirim',
+      teks: 'Lamaran Anda telah diterima oleh sistem BKK.',
+    },
+    {
+      key: 'diproses',
+      judul: 'Lamaran sedang diproses',
+      teks: 'Perusahaan sedang memeriksa dokumen dan kualifikasi Anda.',
+    },
+    {
+      key: 'wawancara',
+      judul: 'Tahap wawancara',
+      teks: 'Lamaran Anda telah memasuki tahap wawancara.',
+    },
+    {
+      key: 'diterima',
+      judul: 'Lamaran diterima',
+      teks: 'Selamat! Anda dinyatakan diterima oleh perusahaan.',
+    },
+  ]
+
+  const urutan = ['dikirim', 'diproses', 'wawancara', 'diterima']
+  const indeks = urutan.indexOf(s)
+
+  if (s === 'ditolak') {
+    return [
+      {
+        judul: 'Lamaran berhasil dikirim',
+        keadaan: 'selesai',
+        tanggal: lamaran.value.tanggal,
+        teks: 'Lamaran Anda telah diterima oleh sistem BKK.',
+      },
+      {
+        judul: 'Lamaran ditolak',
+        keadaan: 'salah',
+        teks: 'Mohon maaf, perusahaan belum dapat menerima lamaran Anda.',
+        catatan: lamaran.value.catatan,
+      },
+    ]
+  }
+
+  return daftar.map((item, index) => ({
+    judul: item.judul,
+    keadaan:
+      index < indeks
+        ? 'selesai'
+        : index === indeks
+          ? 'aktif'
+          : 'nanti',
+    tanggal: index === 0 ? lamaran.value.tanggal : '',
+    teks: item.teks,
+    catatan: index === indeks ? lamaran.value.catatan : '',
+  }))
+})
+
 async function lihatCv() {
-  const sumber = lamaran.value?.cvUrl
+  const url = lamaran.value?.cvUrl
 
-  if (!sumber) {
-    showToast('Isi berkas tidak tersedia. File asli perlu disimpan di server.')
+  if (!url) {
+    alert('Dokumen CV tidak tersedia.')
     return
   }
 
-  const tab = window.open('', '_blank')
-
-  if (!tab) {
-    showToast('Izinkan pop-up untuk melihat CV.')
-    return
-  }
-
-  tab.opener = null
-
-  if (sumber.startsWith('data:')) {
-    const isi = await (await fetch(sumber)).blob()
-    tab.location.href = URL.createObjectURL(new Blob([isi], { type: 'application/pdf' }))
-  } else {
-    tab.location.href = sumber
-  }
+  window.open(url, '_blank', 'noopener,noreferrer')
 }
 
-function sinkron(e) {
-  if (e.key === LAMARAN_KEY) muat()
-}
+watch(
+  () => route.params.id,
+  () => {
+    fetchDetailLamaran()
+  },
+)
 
-onMounted(() => window.addEventListener('storage', sinkron))
-
-onBeforeUnmount(() => {
-  window.removeEventListener('storage', sinkron)
-  clearTimeout(toastTimer)
+onMounted(() => {
+  fetchProfil()
+  fetchDetailLamaran()
 })
 </script>
 
 <template>
   <div class="page">
+    <!-- Breadcrumb -->
     <nav class="crumb">
-      <RouterLink to="/">Dashboard</RouterLink>
+      <RouterLink to="/">Beranda</RouterLink>
       <span>/</span>
       <RouterLink to="/alumni/lamaran">Lamaran Saya</RouterLink>
       <span>/</span>
       <b>Detail Lamaran</b>
     </nav>
 
+    <!-- Header -->
     <header class="head">
       <div>
         <div class="head__judul">
           <h1>Detail Lamaran Saya</h1>
-          <span v-if="lamaran" class="status" :class="kode">
-            <i class="bi" :class="STATUS_ALUMNI[kode].ikon"></i> {{ STATUS_ALUMNI[kode].label }}
+
+          <span v-if="lamaran" class="status" :class="status.kelas">
+            <i class="bi" :class="status.ikon"></i>
+            {{ status.label }}
           </span>
         </div>
-        <p>Informasi lamaran, dokumen yang dikirim, dan perkembangan proses seleksi.</p>
+
+        <p>
+          Informasi lamaran, dokumen yang dikirim, dan perkembangan proses seleksi.
+        </p>
       </div>
+
       <RouterLink to="/alumni/lamaran" class="btn btn--putih">
-        <i class="bi bi-arrow-left"></i> Kembali
+        <i class="bi bi-arrow-left"></i>
+        Kembali
       </RouterLink>
     </header>
 
-    <section v-if="!lamaran" class="kartu kosong">
-      <h2>Lamaran Tidak Ditemukan</h2>
-      <p>Lamaran ini tidak ada atau bukan milik akun Anda.</p>
+    <!-- Loading -->
+    <section v-if="loading" class="kartu kosong">
+      <span class="kosong__icon">
+        <i class="bi bi-arrow-repeat"></i>
+      </span>
+      <h2>Memuat Detail Lamaran...</h2>
+      <p>Mohon tunggu, sedang mengambil data dari server.</p>
     </section>
 
+    <!-- Lamaran Tidak Ditemukan -->
+    <section v-else-if="!lamaran" class="kartu kosong">
+      <span class="kosong__icon kosong__icon--merah">
+        <i class="bi bi-file-earmark-x"></i>
+      </span>
+
+      <h2>Lamaran Tidak Ditemukan</h2>
+
+      <p>
+        {{ errorMessage || 'Lamaran ini tidak ditemukan atau bukan milik akun Anda.' }}
+      </p>
+
+      <RouterLink to="/alumni/lamaran" class="btn btn--biru">
+        <i class="bi bi-arrow-left"></i>
+        Kembali ke Lamaran Saya
+      </RouterLink>
+    </section>
+
+    <!-- Detail Lamaran -->
     <div v-else class="isi">
+
+      <!-- Informasi Utama -->
       <div class="kartu">
-        <!-- 1. informasi alumni -->
+
+        <!-- 1. Informasi Alumni -->
         <section class="bagian">
-          <h2><i class="bi bi-person"></i> Informasi Alumni</h2>
+          <h2>
+            <i class="bi bi-person"></i>
+            Informasi Alumni
+          </h2>
+
           <dl class="rincian">
             <div v-for="d in dataAlumni" :key="d.label">
               <dt>{{ d.label }}</dt>
-              <dd>{{ d.nilai }}</dd>
+              <dd>{{ d.nilai || '-' }}</dd>
             </div>
           </dl>
         </section>
 
-        <!-- 2. informasi lowongan -->
+        <!-- 2. Informasi Lowongan -->
         <section class="bagian">
-          <h2><i class="bi bi-briefcase"></i> Informasi Lowongan</h2>
+          <h2>
+            <i class="bi bi-briefcase"></i>
+            Informasi Lowongan
+          </h2>
+
           <dl class="rincian">
             <div v-for="d in dataLowongan" :key="d.label">
               <dt>{{ d.label }}</dt>
@@ -150,45 +425,104 @@ onBeforeUnmount(() => {
           </dl>
         </section>
 
-        <!-- 3. dokumen lamaran -->
+        <!-- 3. Dokumen Lamaran -->
         <section class="bagian">
-          <h2><i class="bi bi-file-earmark-text"></i> Dokumen Lamaran</h2>
+          <h2>
+            <i class="bi bi-file-earmark-text"></i>
+            Dokumen Lamaran
+          </h2>
+
           <div class="berkas">
-            <span class="berkas__icon"><i class="bi bi-file-earmark-pdf"></i></span>
+            <span class="berkas__icon">
+              <i class="bi bi-file-earmark-pdf"></i>
+            </span>
+
             <div class="berkas__info">
               <b>{{ lamaran.cv || 'Tidak ada CV' }}</b>
-              <small v-if="lamaran.cv">PDF • {{ lamaran.cvUkuran || '-' }}</small>
+
+              <small v-if="lamaran.cv">
+                PDF • {{ lamaran.cvUkuran || '-' }}
+              </small>
+
+              <small v-else>
+                Dokumen CV belum tersedia.
+              </small>
             </div>
-            <button v-if="lamaran.cv" type="button" class="btn btn--biru" @click="lihatCv">
-              <i class="bi bi-eye"></i> Lihat CV
+
+            <button v-if="lamaran.cvUrl" type="button" class="btn btn--biru" @click="lihatCv">
+              <i class="bi bi-eye"></i>
+              Lihat CV
             </button>
           </div>
+
           <p class="info">
-            Ini CV yang dikirim saat melamar. Mengganti CV di Profil Alumni tidak mengubah dokumen ini.
+            Ini merupakan CV yang dikirim saat melamar pekerjaan.
+            Mengganti CV di Profil Alumni tidak akan mengubah dokumen ini.
           </p>
         </section>
+
+        <!-- 4. Surat Lamaran -->
+        <section v-if="lamaran.suratLamaran" class="bagian">
+          <h2>
+            <i class="bi bi-envelope-paper"></i>
+            Surat Lamaran
+          </h2>
+
+          <div class="surat">
+            {{ lamaran.suratLamaran }}
+          </div>
+        </section>
+
       </div>
 
-      <!-- 4. perkembangan lamaran -->
+      <!-- Perkembangan Lamaran -->
       <aside class="kartu samping">
-        <h2><i class="bi bi-clock-history"></i> Perkembangan Lamaran</h2>
+        <h2>
+          <i class="bi bi-clock-history"></i>
+          Perkembangan Lamaran
+        </h2>
+
         <ol class="tahap">
           <li v-for="(t, i) in tahapan" :key="t.judul" :class="t.keadaan">
             <span class="tahap__bulat">
-              {{ t.keadaan === 'selesai' ? '✓' : t.keadaan === 'salah' ? '✕' : i + 1 }}
+              {{
+                t.keadaan === 'selesai'
+                  ? '✓'
+                  : t.keadaan === 'salah'
+                    ? '✕'
+                    : i + 1
+              }}
             </span>
+
             <div class="tahap__isi">
               <b>{{ t.judul }}</b>
-              <time v-if="t.tanggal">{{ tglPanjang(t.tanggal) }}</time>
+
+              <time v-if="t.tanggal">
+                {{ tglPanjang(t.tanggal) }}
+              </time>
+
               <p>{{ t.teks }}</p>
-              <p v-if="t.catatan" class="tahap__catatan">{{ t.catatan }}</p>
+
+              <p v-if="t.catatan" class="tahap__catatan">
+                <strong>Catatan Perusahaan:</strong>
+                {{ t.catatan }}
+              </p>
             </div>
           </li>
         </ol>
-      </aside>
-    </div>
 
-    <div v-if="toast" class="toast" role="status">{{ toast }}</div>
+        <!-- Status Saat Ini -->
+        <div class="status-sekarang">
+          <small>Status Lamaran Saat Ini</small>
+
+          <span class="status" :class="status.kelas">
+            <i class="bi" :class="status.ikon"></i>
+            {{ status.label }}
+          </span>
+        </div>
+      </aside>
+
+    </div>
   </div>
 </template>
 
@@ -324,7 +658,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
 }
 
-.bagian + .bagian {
+.bagian+.bagian {
   margin-top: 20px;
 }
 
@@ -542,6 +876,42 @@ onBeforeUnmount(() => {
   color: #fff;
   background: #0f172a;
   border-radius: 10px;
+}
+
+.kosong__icon--merah {
+  color: #dc2626;
+  background: #fee2e2;
+}
+
+.surat {
+  padding: 14px;
+  font-size: 11px;
+  line-height: 1.8;
+  color: #475569;
+  white-space: pre-line;
+  background: #f8fafc;
+  border: 1px solid #e5eaf3;
+  border-radius: 10px;
+}
+
+.status-sekarang {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid #eef2f8;
+}
+
+.status-sekarang small {
+  font-size: 10px;
+  color: #94a3b8;
+}
+
+.status.wawancara {
+  color: #1d4ed8;
+  background: #dbeafe;
 }
 
 @media (max-width: 1000px) {
